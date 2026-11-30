@@ -802,7 +802,9 @@ button {
 .mini-lb-scroll {
   width: 100%;
   max-height: 176px;
+  overflow-x: hidden;
   overflow-y: auto;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   border: 1px solid var(--border);
@@ -826,10 +828,13 @@ button {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   overflow: hidden;
+  overflow-x: hidden;
+  touch-action: pan-y;
 }
 
 .lb-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.95rem;
 }
@@ -839,6 +844,9 @@ button {
   padding: 12px 14px;
   text-align: left;
   border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lb-table th {
@@ -857,7 +865,7 @@ button {
 }
 
 .lb-rank {
-  width: 48px;
+  width: 40px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
@@ -867,7 +875,13 @@ button {
   font-weight: 700;
 }
 
+.lb-table th:nth-child(3),
+.lb-table td:nth-child(3) {
+  width: 78px;
+}
+
 .lb-score-cell {
+  width: 118px;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1114,5 +1128,29 @@ button {
 
   .quiz-opt-famss {
     font-size: 0.8rem;
+  }
+
+  .lb-table th,
+  .lb-table td {
+    padding: 10px 8px;
+    font-size: 0.88rem;
+  }
+
+  .mini-lb td {
+    padding: 7px 6px;
+    font-size: 0.84rem;
+  }
+
+  .lb-rank {
+    width: 32px;
+  }
+
+  .lb-table th:nth-child(3),
+  .lb-table td:nth-child(3) {
+    width: 62px;
+  }
+
+  .lb-score-cell {
+    width: 96px;
   }
 }
