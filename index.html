@@ -33,11 +33,18 @@
   </main>
 
   <div id="auth-modal" class="modal-backdrop" hidden>
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div id="auth-card" class="modal-card" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
       <img src="./Amtradszaloeil.svg" alt="226" id="auth-gate-logo" class="auth-gate-logo" hidden>
       <div class="modal-head">
         <h2 id="auth-modal-title" class="modal-title">Connexion</h2>
         <button type="button" id="auth-close" class="icon-btn" aria-label="Fermer">✕</button>
+      </div>
+      <div id="profile-panel" class="profile-panel" hidden>
+        <div id="profile-stats"></div>
+        <div class="profile-footer">
+          <button type="button" id="profile-edit-toggle" class="btn">Modifier</button>
+          <button type="button" id="profile-logout" class="btn btn-ghost">Déconnexion</button>
+        </div>
       </div>
       <form id="auth-form" class="modal-form">
         <label class="field">

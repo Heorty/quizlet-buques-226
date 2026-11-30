@@ -1,5 +1,14 @@
-import { loadOnscrits, slugify } from './data.js';
-import { getLeaderboardAround, loadProgress, saveMatchScore, saveProgress, saveQuizScore } from './firebase.js';
+import { formatTime, loadOnscrits, slugify } from './data.js';
+import {
+  createEmptyStats,
+  getLeaderboardAround,
+  loadProgress,
+  loadStats,
+  saveMatchScore,
+  saveProgress,
+  saveQuizScore,
+  saveStats,
+} from './firebase.js';
 import { createFlashcardsView } from './flashcards.js';
 import { createLeaderboardView } from './leaderboard.js';
 import { createMatchView } from './match.js';
@@ -12,6 +21,9 @@ const EASTER_CLICKS_TARGET = 13;
 let items = [];
 let user = readStoredUser();
 let mastered = new Set();
+let stats = createEmptyStats();
+let swipeSaveCounter = 0;
+let activeSince = document.visibilityState === 'visible' ? Date.now() : null;
 let onscritMode = false;
 let onscritMastered = loadOnscritProgress();
 let logoClicks = 0;
@@ -27,7 +39,13 @@ const easterExit = document.querySelector('#easter-exit');
 const toastEl = document.querySelector('#toast');
 const authBtn = document.querySelector('#auth-btn');
 const authModal = document.querySelector('#auth-modal');
+const authCard = document.querySelector('#auth-card');
+const authModalTitle = document.querySelector('#auth-modal-title');
 const authGateLogo = document.querySelector('#auth-gate-logo');
+const profilePanel = document.querySelector('#profile-panel');
+const profileStatsEl = document.querySelector('#profile-stats');
+const profileEditToggle = document.querySelector('#profile-edit-toggle');
+const profileLogout = document.querySelector('#profile-logout');
 const authForm = document.querySelector('#auth-form');
 const authBuque = document.querySelector('#auth-buque');
 const authFamss = document.querySelector('#auth-famss');
@@ -67,25 +85,125 @@ function renderAuthButton() {
   }
 }
 
+function formatDuration(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  if (totalSec < 60) return `${totalSec} s`;
+  const totalMin = Math.floor(totalSec / 60);
+  if (totalMin < 60) return `${totalMin} min`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m ? `${h}h ${m} min` : `${h}h`;
+}
+
+function flushTimeSpent(persist = false) {
+  const now = Date.now();
+  if (activeSince !== null && user) {
+    const delta = Math.min(120000, Math.max(0, now - activeSince));
+    stats.timeSpentMs += delta;
+  }
+  activeSince = document.visibilityState === 'visible' ? now : null;
+  if (persist && user) {
+    saveStats(user, stats);
+  }
+}
+
+function renderProfilePanel() {
+  const playableCards = items.filter((x) => x.photo && (x.buque || x.famss));
+  const totalCards = playableCards.length;
+  const masteredCount = playableCards.filter((x) => mastered.has(x.id)).length;
+  const completionPct = totalCards ? Math.round((masteredCount / totalCards) * 100) : 0;
+
+  const totalGames = stats.matchGames + stats.quizGames;
+  const cardRate = stats.cardsSwiped ? `${Math.round((stats.cardsMasteredActions / stats.cardsSwiped) * 100)}%` : '—';
+  const matchRate = stats.matchAttempts ? `${Math.round((stats.matchCorrect / stats.matchAttempts) * 100)}%` : '—';
+  const quizRate = stats.quizQuestions ? `${Math.round((stats.quizCorrect / stats.quizQuestions) * 100)}%` : '—';
+
+  const matchAvg = stats.matchGames ? formatTime(stats.matchTotalTimeMs / stats.matchGames) : '—';
+  const matchBest = stats.matchBestMs !== null ? formatTime(stats.matchBestMs) : '—';
+  const quizBest =
+    stats.quizBestScore !== null
+      ? `${stats.quizBestScore}/10${stats.quizBestTimeMs !== null ? ` · ${formatTime(stats.quizBestTimeMs)}` : ''}`
+      : '—';
+
+  profileStatsEl.innerHTML = `
+    <div class="profile-kpis">
+      <div class="profile-kpi">
+        <div class="profile-kpi-val">${formatDuration(stats.timeSpentMs)}</div>
+        <div class="profile-kpi-label">Temps passé</div>
+      </div>
+      <div class="profile-kpi">
+        <div class="profile-kpi-val">${totalGames}</div>
+        <div class="profile-kpi-label">Parties jouées</div>
+      </div>
+      <div class="profile-kpi">
+        <div class="profile-kpi-val">${stats.cardsSwiped}</div>
+        <div class="profile-kpi-label">Cartes swipées</div>
+      </div>
+    </div>
+    <div class="profile-completion">
+      <div class="profile-completion-head">
+        <span>Complétion 226</span>
+        <span>${masteredCount}/${totalCards} (${completionPct}%)</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill${completionPct === 100 ? ' is-complete' : ''}" style="width: ${completionPct}%"></div>
+      </div>
+    </div>
+    <div class="profile-modes">
+      <div class="profile-mode">
+        <div class="profile-mode-head">
+          <span class="profile-mode-name">Cartes</span>
+          <span class="profile-mode-rate">${cardRate} acquis</span>
+        </div>
+        <div class="profile-mode-meta">Meilleure série : ${stats.bestCardStreak} · En cours : ${stats.currentCardStreak}</div>
+      </div>
+      <div class="profile-mode">
+        <div class="profile-mode-head">
+          <span class="profile-mode-name">Match</span>
+          <span class="profile-mode-rate">${matchRate} réussite</span>
+        </div>
+        <div class="profile-mode-meta">${stats.matchGames} parties · Record : ${matchBest} · Moy. : ${matchAvg}</div>
+      </div>
+      <div class="profile-mode">
+        <div class="profile-mode-head">
+          <span class="profile-mode-name">Quiz</span>
+          <span class="profile-mode-rate">${quizRate} réussite</span>
+        </div>
+        <div class="profile-mode-meta">${stats.quizGames} parties · 10/10 : ${stats.quizPerfects} · Record : ${quizBest}</div>
+      </div>
+    </div>
+  `;
+}
+
 function openAuthModal() {
   const isGate = !user;
   if (isGate) {
     matchView.stop();
     quizView.stop();
+  } else {
+    flushTimeSpent(false);
+    renderProfilePanel();
   }
+
   authError.hidden = true;
   authBuque.value = user ? user.buque : '';
   authFamss.value = user ? user.famss : '';
+  authModalTitle.textContent = user ? `${user.buque} · ${user.famss}` : 'Connexion';
+  authCard.classList.toggle('is-profile', !isGate);
   authModal.classList.toggle('is-gate', isGate);
   authClose.hidden = isGate;
   authGateLogo.hidden = !isGate;
-  authLogout.hidden = !user;
+  profilePanel.hidden = isGate;
+  authForm.hidden = !isGate;
+  profileEditToggle.textContent = 'Modifier';
+  authLogout.hidden = true;
   authModal.hidden = false;
-  authBuque.focus();
+  if (isGate) authBuque.focus();
 }
 
 function closeAuthModal() {
   if (!user) return;
+  authCard.classList.remove('is-profile');
   authModal.classList.remove('is-gate');
   authModal.hidden = true;
   pendingSubmission = null;
@@ -109,6 +227,26 @@ const flashcardsView = createFlashcardsView(views.flashcards, {
   },
   isActive: () => activeTab === 'flashcards' && authModal.hidden,
   isOnscritMode: () => onscritMode,
+  onSwipe: (isMastered) => {
+    stats.cardsSwiped += 1;
+    if (isMastered) {
+      stats.cardsMasteredActions += 1;
+      stats.currentCardStreak += 1;
+      if (stats.currentCardStreak > stats.bestCardStreak) {
+        stats.bestCardStreak = stats.currentCardStreak;
+      }
+    } else {
+      stats.currentCardStreak = 0;
+    }
+    if (user) {
+      swipeSaveCounter += 1;
+      if (swipeSaveCounter % 5 === 0) {
+        flushTimeSpent(true);
+      } else {
+        localStorage.setItem(`q226_stats_${user.key}`, JSON.stringify({ ...stats, updatedAt: Date.now() }));
+      }
+    }
+  },
 });
 
 const matchView = createMatchView(views.match, {
@@ -129,6 +267,32 @@ const leaderboardView = createLeaderboardView(views.leaderboard, {
 });
 
 async function saveAndGetStanding(mode, payload) {
+  flushTimeSpent(false);
+  if (mode === 'match') {
+    stats.matchGames += 1;
+    stats.matchAttempts += payload.attempts || 6;
+    stats.matchCorrect += payload.correct || 6;
+    stats.matchTotalTimeMs += payload.timeMs;
+    stats.matchBestMs = stats.matchBestMs === null ? payload.timeMs : Math.min(stats.matchBestMs, payload.timeMs);
+  } else {
+    stats.quizGames += 1;
+    stats.quizQuestions += payload.total;
+    stats.quizCorrect += payload.score;
+    if (payload.score === payload.total) {
+      stats.quizPerfects += 1;
+    }
+    if (
+      stats.quizBestScore === null ||
+      payload.score > stats.quizBestScore ||
+      (payload.score === stats.quizBestScore &&
+        (stats.quizBestTimeMs === null || payload.timeMs < stats.quizBestTimeMs))
+    ) {
+      stats.quizBestScore = payload.score;
+      stats.quizBestTimeMs = payload.timeMs;
+    }
+  }
+  saveStats(user, stats);
+
   const res =
     mode === 'match'
       ? await saveMatchScore(user, payload.timeMs)
@@ -239,13 +403,25 @@ authModal.addEventListener('click', (e) => {
   if (e.target === authModal && user) closeAuthModal();
 });
 
-authLogout.addEventListener('click', () => {
+profileEditToggle.addEventListener('click', () => {
+  const showForm = authForm.hidden;
+  authForm.hidden = !showForm;
+  profileEditToggle.textContent = showForm ? 'Masquer' : 'Modifier';
+  if (showForm) authBuque.focus();
+});
+
+function handleLogout() {
+  flushTimeSpent(true);
   user = null;
   localStorage.removeItem(LS_USER);
   mastered = loadAnonProgress();
+  stats = createEmptyStats();
   renderAuthButton();
   openAuthModal();
-});
+}
+
+profileLogout.addEventListener('click', handleLogout);
+authLogout.addEventListener('click', handleLogout);
 
 authForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -268,12 +444,16 @@ authForm.addEventListener('submit', async (e) => {
   localStorage.setItem(LS_USER, JSON.stringify(user));
   renderAuthButton();
 
-  const savedIds = await loadProgress(user);
+  const [savedIds, loadedStats] = await Promise.all([loadProgress(user), loadStats(user)]);
   mastered = new Set([...mastered, ...savedIds]);
+  stats = loadedStats;
+  activeSince = document.visibilityState === 'visible' ? Date.now() : null;
   saveProgress(user, Array.from(mastered));
+  saveStats(user, stats);
 
   const pending = pendingSubmission;
   pendingSubmission = null;
+  authCard.classList.remove('is-profile');
   authModal.classList.remove('is-gate');
   authModal.hidden = true;
 
@@ -321,8 +501,10 @@ async function init() {
   }
 
   if (user) {
-    const savedIds = await loadProgress(user);
+    const [savedIds, loadedStats] = await Promise.all([loadProgress(user), loadStats(user)]);
     mastered = new Set([...mastered, ...savedIds]);
+    stats = loadedStats;
+    activeSince = document.visibilityState === 'visible' ? Date.now() : null;
     const hashTab = window.location.hash.replace('#', '');
     switchTab(views[hashTab] ? hashTab : 'flashcards');
     viewInitialized = true;
@@ -330,5 +512,17 @@ async function init() {
     openAuthModal();
   }
 }
+
+setInterval(() => flushTimeSpent(true), 30000);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    flushTimeSpent(true);
+  } else {
+    activeSince = Date.now();
+  }
+});
+
+window.addEventListener('pagehide', () => flushTimeSpent(true));
 
 init();

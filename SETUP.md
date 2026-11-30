@@ -19,6 +19,9 @@ service cloud.firestore {
     match /progress/{docId} {
       allow read, write: if true;
     }
+    match /stats/{docId} {
+      allow read, write: if true;
+    }
   }
 }
 ```

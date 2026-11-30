@@ -5,7 +5,7 @@ const SWIPE_ANIM_MS = 280;
 
 export function createFlashcardsView(
   container,
-  { getItems, getMastered, setMastered, isActive, isOnscritMode = () => false }
+  { getItems, getMastered, setMastered, isActive, isOnscritMode = () => false, onSwipe = () => {} }
 ) {
   let filter = 'all'; // 'all' | 'review' | 'mastered'
   let phase = 'overview'; // 'overview' | 'study' | 'summary'
@@ -387,6 +387,9 @@ export function createFlashcardsView(
       }
       setMastered(mastered);
       sessionResults.set(item.id, isMastered);
+      if (!isOnscritMode()) {
+        onSwipe(isMastered);
+      }
       animating = false;
 
       if (index + 1 >= deck.length) {

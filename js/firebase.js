@@ -4,6 +4,7 @@ const SDK_BASE = 'https://www.gstatic.com/firebasejs/11.0.2';
 const LS_MATCH = 'q226_scores_match';
 const LS_QUIZ = 'q226_scores_quiz';
 const LS_PROGRESS_PREFIX = 'q226_progress_';
+const LS_STATS_PREFIX = 'q226_stats_';
 
 let firestorePromise = null;
 
@@ -199,11 +200,174 @@ export async function saveProgress(user, masteredIds) {
 
   try {
     const { db, fs } = ctx;
-    await fs.setDoc(fs.doc(db, 'progress', user.key), {
-      mastered: clean,
-      updatedAt: Date.now(),
-    });
+    await fs.setDoc(
+      fs.doc(db, 'progress', user.key),
+      {
+        mastered: clean,
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
   } catch {
     // Ignore transient network errors
+  }
+}
+
+export function createEmptyStats() {
+  return {
+    timeSpentMs: 0,
+    cardsSwiped: 0,
+    cardsMasteredActions: 0,
+    currentCardStreak: 0,
+    bestCardStreak: 0,
+    matchGames: 0,
+    matchAttempts: 0,
+    matchCorrect: 0,
+    matchTotalTimeMs: 0,
+    matchBestMs: null,
+    quizGames: 0,
+    quizQuestions: 0,
+    quizCorrect: 0,
+    quizPerfects: 0,
+    quizBestScore: null,
+    quizBestTimeMs: null,
+    updatedAt: 0,
+  };
+}
+
+function normalizeStats(raw) {
+  const base = createEmptyStats();
+  if (!raw || typeof raw !== 'object') return base;
+  for (const k of Object.keys(base)) {
+    if (k === 'matchBestMs' || k === 'quizBestScore' || k === 'quizBestTimeMs') {
+      base[k] = typeof raw[k] === 'number' && Number.isFinite(raw[k]) ? raw[k] : null;
+    } else if (typeof raw[k] === 'number' && Number.isFinite(raw[k]) && raw[k] >= 0) {
+      base[k] = raw[k];
+    }
+  }
+  return base;
+}
+
+function mergeStats(aRaw, bRaw) {
+  const a = normalizeStats(aRaw);
+  const b = normalizeStats(bRaw);
+  const out = createEmptyStats();
+
+  const maxFields = [
+    'timeSpentMs',
+    'cardsSwiped',
+    'cardsMasteredActions',
+    'bestCardStreak',
+    'matchGames',
+    'matchAttempts',
+    'matchCorrect',
+    'matchTotalTimeMs',
+    'quizGames',
+    'quizQuestions',
+    'quizCorrect',
+    'quizPerfects',
+    'updatedAt',
+  ];
+  for (const f of maxFields) {
+    out[f] = Math.max(a[f], b[f]);
+  }
+  out.currentCardStreak = b.updatedAt >= a.updatedAt ? b.currentCardStreak : a.currentCardStreak;
+
+  if (a.matchBestMs !== null && b.matchBestMs !== null) {
+    out.matchBestMs = Math.min(a.matchBestMs, b.matchBestMs);
+  } else {
+    out.matchBestMs = a.matchBestMs ?? b.matchBestMs;
+  }
+
+  if (a.quizBestScore !== null && b.quizBestScore !== null) {
+    if (a.quizBestScore > b.quizBestScore) {
+      out.quizBestScore = a.quizBestScore;
+      out.quizBestTimeMs = a.quizBestTimeMs;
+    } else if (b.quizBestScore > a.quizBestScore) {
+      out.quizBestScore = b.quizBestScore;
+      out.quizBestTimeMs = b.quizBestTimeMs;
+    } else {
+      out.quizBestScore = a.quizBestScore;
+      if (a.quizBestTimeMs !== null && b.quizBestTimeMs !== null) {
+        out.quizBestTimeMs = Math.min(a.quizBestTimeMs, b.quizBestTimeMs);
+      } else {
+        out.quizBestTimeMs = a.quizBestTimeMs ?? b.quizBestTimeMs;
+      }
+    }
+  } else if (a.quizBestScore !== null) {
+    out.quizBestScore = a.quizBestScore;
+    out.quizBestTimeMs = a.quizBestTimeMs;
+  } else {
+    out.quizBestScore = b.quizBestScore;
+    out.quizBestTimeMs = b.quizBestTimeMs;
+  }
+
+  return out;
+}
+
+export async function loadStats(user) {
+  const lsKey = `${LS_STATS_PREFIX}${user.key}`;
+  let local = createEmptyStats();
+  try {
+    local = normalizeStats(JSON.parse(localStorage.getItem(lsKey) || 'null'));
+  } catch {
+    local = createEmptyStats();
+  }
+
+  // Hydrate best records from local score caches if present
+  const localMatch = readLocalMap(LS_MATCH)[user.key];
+  if (localMatch && typeof localMatch.timeMs === 'number') {
+    local = mergeStats(local, { matchBestMs: localMatch.timeMs });
+  }
+  const localQuiz = readLocalMap(LS_QUIZ)[user.key];
+  if (localQuiz && typeof localQuiz.score === 'number') {
+    local = mergeStats(local, { quizBestScore: localQuiz.score, quizBestTimeMs: localQuiz.timeMs });
+  }
+
+  const ctx = await getDb();
+  if (!ctx) return local;
+
+  let merged = local;
+  try {
+    const { db, fs } = ctx;
+    const [statsSnap, matchSnap, quizSnap] = await Promise.all([
+      fs.getDoc(fs.doc(db, 'stats', user.key)),
+      fs.getDoc(fs.doc(db, 'scores_match', user.key)),
+      fs.getDoc(fs.doc(db, 'scores_quiz', user.key)),
+    ]);
+
+    if (statsSnap.exists()) {
+      merged = mergeStats(merged, statsSnap.data());
+    }
+    if (matchSnap.exists() && typeof matchSnap.data().timeMs === 'number') {
+      merged = mergeStats(merged, { matchBestMs: matchSnap.data().timeMs });
+    }
+    if (quizSnap.exists() && typeof quizSnap.data().score === 'number') {
+      merged = mergeStats(merged, {
+        quizBestScore: quizSnap.data().score,
+        quizBestTimeMs: quizSnap.data().timeMs,
+      });
+    }
+    localStorage.setItem(lsKey, JSON.stringify(merged));
+  } catch {
+    // Keep local stats silently if rules or network prevent reading stats
+  }
+  return merged;
+}
+
+export async function saveStats(user, stats) {
+  if (!user || !user.key) return;
+  const lsKey = `${LS_STATS_PREFIX}${user.key}`;
+  const clean = { ...normalizeStats(stats), updatedAt: Date.now() };
+  localStorage.setItem(lsKey, JSON.stringify(clean));
+
+  const ctx = await getDb();
+  if (!ctx) return;
+
+  try {
+    const { db, fs } = ctx;
+    await fs.setDoc(fs.doc(db, 'stats', user.key), clean, { merge: true });
+  } catch {
+    // Ignore transient network or permission errors
   }
 }

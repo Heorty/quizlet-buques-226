@@ -8,6 +8,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
   let tiles = [];
   let selectedIdx = null;
   let matchedCount = 0;
+  let attempts = 0;
   let penaltyMs = 0;
   let startTs = null;
   let timerId = null;
@@ -50,6 +51,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
     stopTimer();
     selectedIdx = null;
     matchedCount = 0;
+    attempts = 0;
     penaltyMs = 0;
     startTs = null;
     locked = false;
@@ -70,6 +72,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
     stopTimer();
     selectedIdx = null;
     matchedCount = 0;
+    attempts = 0;
     penaltyMs = 0;
     locked = false;
     timerEl.textContent = '0.00s';
@@ -139,6 +142,8 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
       return;
     }
 
+    attempts += 1;
+
     if (first.id === tile.id) {
       first.matched = true;
       tile.matched = true;
@@ -190,7 +195,11 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
     `;
     gridEl.querySelector('#match-again').addEventListener('click', startNewGame);
 
-    const res = await onGameFinish('match', { timeMs: finalMs });
+    const res = await onGameFinish('match', {
+      timeMs: finalMs,
+      attempts,
+      correct: matchedCount,
+    });
     if (res && res.isNewBest) {
       const badge = gridEl.querySelector('#match-badge');
       if (badge) badge.hidden = false;
