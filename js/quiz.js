@@ -1,5 +1,5 @@
 import { formatTime, onFastTap, shuffle } from './data.js';
-import { renderMiniLeaderboard } from './leaderboard.js';
+import { centerMiniLeaderboard, renderMiniLeaderboard } from './leaderboard.js';
 
 const TOTAL_QUESTIONS = 10;
 const NEXT_QUESTION_DELAY_MS = 220;
@@ -245,6 +245,7 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
       if (standingEl && html) {
         standingEl.innerHTML = html;
         standingEl.hidden = false;
+        centerMiniLeaderboard(standingEl);
       }
     }
   }

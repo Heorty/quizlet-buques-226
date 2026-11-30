@@ -96,28 +96,40 @@ export function renderMiniLeaderboard(standing, mode) {
   }
   return `
     <div class="result-rank">Classement : #${standing.rank} / ${standing.total}</div>
-    <table class="lb-table mini-lb">
-      <tbody>
-        ${standing.entries
-          .map((r) => {
-            const rankClass = r.rank <= 3 ? 'lb-rank lb-rank-top' : 'lb-rank';
-            const val =
-              mode === 'quiz'
-                ? `${r.score}/${r.total || 10} · ${formatTime(r.timeMs)}`
-                : formatTime(r.timeMs);
-            return `
-              <tr class="${r.isMe ? 'is-me' : ''}">
-                <td class="${rankClass}">${r.rank}</td>
-                <td>${escapeHtml(r.buque)}</td>
-                <td>${escapeHtml(r.famss)}</td>
-                <td class="lb-score-cell">${val}</td>
-              </tr>
-            `;
-          })
-          .join('')}
-      </tbody>
-    </table>
+    <div class="mini-lb-scroll">
+      <table class="lb-table mini-lb">
+        <tbody>
+          ${standing.entries
+            .map((r) => {
+              const rankClass = r.rank <= 3 ? 'lb-rank lb-rank-top' : 'lb-rank';
+              const val =
+                mode === 'quiz'
+                  ? `${r.score}/${r.total || 10} · ${formatTime(r.timeMs)}`
+                  : formatTime(r.timeMs);
+              return `
+                <tr class="${r.isMe ? 'is-me' : ''}">
+                  <td class="${rankClass}">${r.rank}</td>
+                  <td>${escapeHtml(r.buque)}</td>
+                  <td>${escapeHtml(r.famss)}</td>
+                  <td class="lb-score-cell">${val}</td>
+                </tr>
+              `;
+            })
+            .join('')}
+        </tbody>
+      </table>
+    </div>
   `;
+}
+
+export function centerMiniLeaderboard(containerEl) {
+  const box = containerEl.querySelector('.mini-lb-scroll');
+  const meRow = containerEl.querySelector('.mini-lb tr.is-me');
+  if (!box || !meRow) return;
+  const boxRect = box.getBoundingClientRect();
+  const rowRect = meRow.getBoundingClientRect();
+  const offset = rowRect.top - boxRect.top - (box.clientHeight - meRow.offsetHeight) / 2;
+  box.scrollTop = Math.max(0, box.scrollTop + offset);
 }
 
 function escapeHtml(s) {

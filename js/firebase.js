@@ -140,23 +140,19 @@ export async function getLeaderboard(mode) {
   return rows.slice(0, 50);
 }
 
-export async function getLeaderboardAround(mode, userKey, radius = 2) {
+export async function getLeaderboardAround(mode, userKey) {
   const rows = await fetchSortedLeaderboard(mode);
   const idx = rows.findIndex((r) => r.key === userKey);
   if (idx === -1) {
     return { rank: null, total: rows.length, entries: [] };
   }
-  const maxShown = radius * 2 + 1;
-  let start = Math.max(0, idx - radius);
-  const end = Math.min(rows.length, start + maxShown);
-  start = Math.max(0, end - maxShown);
 
   return {
     rank: idx + 1,
     total: rows.length,
-    entries: rows.slice(start, end).map((r, i) => ({
+    entries: rows.map((r, i) => ({
       ...r,
-      rank: start + i + 1,
+      rank: i + 1,
       isMe: r.key === userKey,
     })),
   };

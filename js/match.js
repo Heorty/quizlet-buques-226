@@ -1,5 +1,5 @@
 import { formatTime, onFastTap, shuffle } from './data.js';
-import { renderMiniLeaderboard } from './leaderboard.js';
+import { centerMiniLeaderboard, renderMiniLeaderboard } from './leaderboard.js';
 
 const PAIR_COUNT = 6;
 const PENALTY_MS = 1000;
@@ -247,6 +247,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
       if (standingEl && html) {
         standingEl.innerHTML = html;
         standingEl.hidden = false;
+        centerMiniLeaderboard(standingEl);
       }
     }
   }
