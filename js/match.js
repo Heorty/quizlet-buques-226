@@ -1,4 +1,4 @@
-import { formatTime, shuffle } from './data.js';
+import { formatTime, onFastTap, shuffle } from './data.js';
 import { renderMiniLeaderboard } from './leaderboard.js';
 
 const PAIR_COUNT = 6;
@@ -12,7 +12,9 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
   let penaltyMs = 0;
   let startTs = null;
   let timerId = null;
-  let locked = false;
+  let badPair = null;
+  let penaltyTimer = null;
+  let preparedRound = null;
 
   container.innerHTML = `
     <div class="bar">
@@ -37,6 +39,13 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
     }
   }
 
+  function clearBadPair() {
+    if (!badPair) return;
+    clearTimeout(badPair.timer);
+    badPair.btns.forEach((b) => b.classList.remove('is-bad'));
+    badPair = null;
+  }
+
   function currentElapsedMs() {
     if (startTs === null) return penaltyMs;
     return performance.now() - startTs + penaltyMs;
@@ -47,17 +56,42 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
     timerId = requestAnimationFrame(tick);
   }
 
+  function buildRound(onscrit) {
+    const pool = getItems().filter((x) => x.photo && (onscrit ? x.nom : x.buque));
+    const chosen = shuffle(pool).slice(0, PAIR_COUNT);
+    const rawTiles = [];
+    chosen.forEach((item) => {
+      const preload = new Image();
+      preload.src = `./${item.photo}`;
+      rawTiles.push({ id: item.id, kind: 'photo', item, matched: false });
+      rawTiles.push({ id: item.id, kind: 'text', item, matched: false });
+    });
+    return { onscrit, tiles: shuffle(rawTiles) };
+  }
+
+  function prepareNextRound() {
+    const onscrit = isOnscritMode();
+    if (getItems().length === 0) return;
+    preparedRound = buildRound(onscrit);
+  }
+
   function showReady() {
     stopTimer();
+    clearBadPair();
+    clearTimeout(penaltyTimer);
     selectedIdx = null;
     matchedCount = 0;
     attempts = 0;
     penaltyMs = 0;
     startTs = null;
-    locked = false;
     timerEl.textContent = '0.00s';
     penaltyEl.classList.remove('is-visible');
     restartBtn.hidden = true;
+
+    const onscrit = isOnscritMode();
+    if (!preparedRound || preparedRound.onscrit !== onscrit) {
+      prepareNextRound();
+    }
 
     gridEl.className = '';
     gridEl.innerHTML = `
@@ -70,31 +104,27 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
 
   function startNewGame() {
     stopTimer();
+    clearBadPair();
+    clearTimeout(penaltyTimer);
     selectedIdx = null;
     matchedCount = 0;
     attempts = 0;
     penaltyMs = 0;
-    locked = false;
     timerEl.textContent = '0.00s';
     penaltyEl.classList.remove('is-visible');
     restartBtn.hidden = false;
 
     const onscrit = isOnscritMode();
-    const pool = getItems().filter((x) => x.photo && (onscrit ? x.nom : x.buque));
-    const chosen = shuffle(pool).slice(0, PAIR_COUNT);
-
-    const rawTiles = [];
-    chosen.forEach((item) => {
-      rawTiles.push({ id: item.id, kind: 'photo', item, matched: false });
-      rawTiles.push({ id: item.id, kind: 'text', item, matched: false });
-    });
-    tiles = shuffle(rawTiles);
+    const round =
+      preparedRound && preparedRound.onscrit === onscrit ? preparedRound : buildRound(onscrit);
+    preparedRound = null;
+    tiles = round.tiles;
 
     gridEl.className = 'match-grid';
     gridEl.innerHTML = tiles
       .map((t, idx) => {
         if (t.kind === 'photo') {
-          return `<button type="button" class="match-tile match-tile--photo" data-idx="${idx}"><img src="./${escapeHtml(t.item.photo)}" alt=""></button>`;
+          return `<button type="button" class="match-tile match-tile--photo" data-idx="${idx}"><img src="./${escapeHtml(t.item.photo)}" alt="" draggable="false"></button>`;
         }
         if (onscrit) {
           return `<button type="button" class="match-tile" data-idx="${idx}"><span class="match-tile-famss">.onscrit/.onscrite</span><span class="match-tile-buque">${escapeHtml(t.item.nom)}</span></button>`;
@@ -105,7 +135,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
       .join('');
 
     gridEl.querySelectorAll('.match-tile').forEach((btn) => {
-      btn.addEventListener('click', () => onTileClick(Number(btn.dataset.idx)));
+      onFastTap(btn, () => onTileClick(Number(btn.dataset.idx)));
     });
 
     startTs = performance.now();
@@ -113,10 +143,10 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
   }
 
   function onTileClick(idx) {
-    if (locked) return;
     const tile = tiles[idx];
     if (!tile || tile.matched) return;
 
+    clearBadPair();
     const btn = gridEl.querySelector(`[data-idx="${idx}"]`);
 
     if (selectedIdx === null) {
@@ -156,16 +186,15 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
       setTimeout(() => {
         firstBtn.classList.add('is-matched');
         btn.classList.add('is-matched');
-      }, 160);
+      }, 90);
 
       if (matchedCount === PAIR_COUNT) {
         const finalMs = Math.round(currentElapsedMs());
         stopTimer();
         timerEl.textContent = formatTime(finalMs);
-        setTimeout(() => finishGame(finalMs), 220);
+        setTimeout(() => finishGame(finalMs), 150);
       }
     } else {
-      locked = true;
       penaltyMs += PENALTY_MS;
       firstBtn.classList.remove('is-selected');
       firstBtn.classList.add('is-bad');
@@ -173,17 +202,25 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
       penaltyEl.classList.add('is-visible');
       selectedIdx = null;
 
-      setTimeout(() => {
+      clearTimeout(penaltyTimer);
+      penaltyTimer = setTimeout(() => {
+        penaltyEl.classList.remove('is-visible');
+      }, 360);
+
+      const timer = setTimeout(() => {
         firstBtn.classList.remove('is-bad');
         btn.classList.remove('is-bad');
-        penaltyEl.classList.remove('is-visible');
-        locked = false;
-      }, 360);
+        badPair = null;
+      }, 280);
+      badPair = { btns: [firstBtn, btn], timer };
     }
   }
 
   async function finishGame(finalMs) {
+    clearBadPair();
     restartBtn.hidden = true;
+    prepareNextRound();
+
     gridEl.className = '';
     gridEl.innerHTML = `
       <div class="result-card">
@@ -222,6 +259,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
     },
     stop() {
       stopTimer();
+      clearBadPair();
     },
   };
 }

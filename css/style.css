@@ -55,6 +55,8 @@ button {
   cursor: pointer;
   border: none;
   background: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Header */
@@ -320,6 +322,7 @@ button {
 }
 
 .fc-stage {
+  position: relative;
   width: 100%;
   max-width: 360px;
 }
@@ -333,6 +336,18 @@ button {
   -webkit-user-select: none;
   transition: transform 0.28s cubic-bezier(0.22, 0.8, 0.3, 1), opacity 0.26s ease;
   will-change: transform, opacity;
+}
+
+.fc-swipe.is-leaving {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.fc-card {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .fc-swipe.is-dragging {

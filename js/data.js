@@ -98,3 +98,14 @@ export function formatTime(ms) {
   const safe = Math.max(0, Math.round(ms));
   return `${(safe / 1000).toFixed(2)}s`;
 }
+
+export function onFastTap(el, handler) {
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    handler(e);
+  });
+  el.addEventListener('click', (e) => {
+    if (e.detail === 0) handler(e);
+  });
+}

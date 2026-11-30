@@ -1,4 +1,4 @@
-import { shuffle } from './data.js';
+import { onFastTap, shuffle } from './data.js';
 
 const SWIPE_THRESHOLD_PX = 80;
 const SWIPE_ANIM_MS = 280;
@@ -12,7 +12,6 @@ export function createFlashcardsView(
   let deck = [];
   let index = 0;
   let flipped = false;
-  let animating = false;
   let suppressClick = false;
   let sessionResults = new Map();
 
@@ -73,7 +72,6 @@ export function createFlashcardsView(
     deck = doShuffle ? shuffle(list) : list.slice();
     index = 0;
     flipped = false;
-    animating = false;
     sessionResults = new Map();
     phase = 'study';
     render();
@@ -153,7 +151,56 @@ export function createFlashcardsView(
     if (resetBtn) resetBtn.addEventListener('click', resetAllProgress);
   }
 
-  function renderStudy(animateEnter = false) {
+  function buildSwipeElement(item, animateEnter) {
+    const onscrit = isOnscritMode();
+    const backHtml = onscrit
+      ? `<div class="fc-famss">.onscrit/.onscrite</div><div class="fc-buque">${escapeHtml(item.nom)}</div>`
+      : `<div class="fc-buque">${escapeHtml(item.buque || '—')}</div>${
+          item.famss ? `<div class="fc-famss">${escapeHtml(item.famss)}</div>` : ''
+        }<div class="fc-nom">${escapeHtml(item.nom)}</div>`;
+
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `
+      <div class="fc-swipe${animateEnter ? ' is-enter' : ''}" id="fc-swipe">
+        <div class="fc-swipe-stamp is-master">Acquis</div>
+        <div class="fc-swipe-stamp is-review">À revoir</div>
+        <div class="fc-card${flipped ? ' is-flipped' : ''}" id="fc-card" tabindex="0">
+          <div class="fc-face fc-front">
+            <img src="./${escapeHtml(item.photo)}" alt="" loading="eager" draggable="false">
+          </div>
+          <div class="fc-face fc-back">
+            ${backHtml}
+          </div>
+        </div>
+      </div>
+    `;
+    const swipeEl = wrap.firstElementChild;
+    const cardEl = swipeEl.querySelector('#fc-card');
+    const masterStamp = swipeEl.querySelector('.fc-swipe-stamp.is-master');
+    const reviewStamp = swipeEl.querySelector('.fc-swipe-stamp.is-review');
+
+    cardEl.addEventListener('click', () => {
+      if (suppressClick) return;
+      toggleFlip();
+    });
+
+    attachSwipeGesture(swipeEl, masterStamp, reviewStamp);
+    return swipeEl;
+  }
+
+  function preloadUpcoming() {
+    for (let offset = 1; offset <= 2; offset += 1) {
+      if (index + offset < deck.length) {
+        const nextItem = deck[index + offset];
+        if (nextItem && nextItem.photo) {
+          const preload = new Image();
+          preload.src = `./${nextItem.photo}`;
+        }
+      }
+    }
+  }
+
+  function renderStudy(animateEnter = false, preserveLeaving = false) {
     if (deck.length === 0) {
       phase = 'overview';
       renderOverview();
@@ -169,47 +216,16 @@ export function createFlashcardsView(
     const sessionPct = Math.round(((index + 1) / deck.length) * 100);
     sessionFill.style.width = `${sessionPct}%`;
 
-    const onscrit = isOnscritMode();
-    const backHtml = onscrit
-      ? `<div class="fc-famss">.onscrit/.onscrite</div><div class="fc-buque">${escapeHtml(item.nom)}</div>`
-      : `<div class="fc-buque">${escapeHtml(item.buque || '—')}</div>${
-          item.famss ? `<div class="fc-famss">${escapeHtml(item.famss)}</div>` : ''
-        }<div class="fc-nom">${escapeHtml(item.nom)}</div>`;
-
-    stage.innerHTML = `
-      <div class="fc-swipe${animateEnter ? ' is-enter' : ''}" id="fc-swipe">
-        <div class="fc-swipe-stamp is-master">Acquis</div>
-        <div class="fc-swipe-stamp is-review">À revoir</div>
-        <div class="fc-card${flipped ? ' is-flipped' : ''}" id="fc-card" tabindex="0">
-          <div class="fc-face fc-front">
-            <img src="./${escapeHtml(item.photo)}" alt="" loading="eager" draggable="false">
-          </div>
-          <div class="fc-face fc-back">
-            ${backHtml}
-          </div>
-        </div>
-      </div>
-    `;
-
-    const swipeEl = stage.querySelector('#fc-swipe');
-    const cardEl = stage.querySelector('#fc-card');
-    const masterStamp = swipeEl.querySelector('.fc-swipe-stamp.is-master');
-    const reviewStamp = swipeEl.querySelector('.fc-swipe-stamp.is-review');
-
-    cardEl.addEventListener('click', () => {
-      if (suppressClick || animating) return;
-      toggleFlip();
-    });
-
-    attachSwipeGesture(swipeEl, masterStamp, reviewStamp);
-
-    if (index + 1 < deck.length) {
-      const nextItem = deck[index + 1];
-      if (nextItem && nextItem.photo) {
-        const preload = new Image();
-        preload.src = `./${nextItem.photo}`;
-      }
+    const nextSwipeEl = buildSwipeElement(item, animateEnter);
+    if (preserveLeaving) {
+      stage.querySelectorAll('.fc-swipe:not(.is-leaving)').forEach((el) => el.remove());
+      stage.insertAdjacentElement('afterbegin', nextSwipeEl);
+    } else {
+      stage.innerHTML = '';
+      stage.appendChild(nextSwipeEl);
     }
+
+    preloadUpcoming();
   }
 
   function attachSwipeGesture(swipeEl, masterStamp, reviewStamp) {
@@ -220,7 +236,7 @@ export function createFlashcardsView(
     let isHorizontal = false;
 
     swipeEl.addEventListener('pointerdown', (e) => {
-      if (animating || e.button !== 0) return;
+      if (e.button !== 0 || swipeEl.classList.contains('is-leaving')) return;
       activePointerId = e.pointerId;
       startX = e.clientX;
       startY = e.clientY;
@@ -229,7 +245,7 @@ export function createFlashcardsView(
     });
 
     swipeEl.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== activePointerId || animating) return;
+      if (e.pointerId !== activePointerId) return;
       const curDx = e.clientX - startX;
       const curDy = e.clientY - startY;
 
@@ -342,14 +358,14 @@ export function createFlashcardsView(
   }
 
   function toggleFlip() {
-    if (phase !== 'study' || deck.length === 0 || animating) return;
+    if (phase !== 'study' || deck.length === 0) return;
     flipped = !flipped;
     const cardEl = stage.querySelector('#fc-card');
     if (cardEl) cardEl.classList.toggle('is-flipped', flipped);
   }
 
   function step(delta) {
-    if (phase !== 'study' || deck.length === 0 || animating) return;
+    if (phase !== 'study' || deck.length === 0) return;
     if (delta < 0) {
       index = Math.max(0, index + delta);
       flipped = false;
@@ -367,60 +383,59 @@ export function createFlashcardsView(
   }
 
   function markCurrent(isMastered) {
-    if (phase !== 'study' || deck.length === 0 || animating) return;
-    animating = true;
+    if (phase !== 'study' || deck.length === 0) return;
 
     const item = deck[index];
     const swipeEl = stage.querySelector('#fc-swipe');
     if (swipeEl) {
+      swipeEl.removeAttribute('id');
+      const innerCard = swipeEl.querySelector('#fc-card');
+      if (innerCard) innerCard.removeAttribute('id');
       swipeEl.classList.remove('is-enter', 'is-dragging');
       swipeEl.style.transform = '';
-      swipeEl.classList.add(isMastered ? 'is-swiping-right' : 'is-swiping-left');
+      swipeEl.classList.add('is-leaving', isMastered ? 'is-swiping-right' : 'is-swiping-left');
+      setTimeout(() => swipeEl.remove(), SWIPE_ANIM_MS);
     }
 
-    setTimeout(() => {
-      const mastered = new Set(getMastered());
-      if (isMastered) {
-        mastered.add(item.id);
-      } else {
-        mastered.delete(item.id);
-      }
-      setMastered(mastered);
-      sessionResults.set(item.id, isMastered);
-      if (!isOnscritMode()) {
-        onSwipe(isMastered);
-      }
-      animating = false;
+    const mastered = new Set(getMastered());
+    if (isMastered) {
+      mastered.add(item.id);
+    } else {
+      mastered.delete(item.id);
+    }
+    setMastered(mastered);
+    sessionResults.set(item.id, isMastered);
+    if (!isOnscritMode()) {
+      onSwipe(isMastered);
+    }
 
-      if (index + 1 >= deck.length) {
-        phase = 'summary';
-        renderSummary();
-        return;
-      }
-      index += 1;
-      flipped = false;
-      renderStudy(true);
-    }, SWIPE_ANIM_MS);
+    if (index + 1 >= deck.length) {
+      phase = 'summary';
+      renderSummary();
+      return;
+    }
+    index += 1;
+    flipped = false;
+    renderStudy(true, true);
   }
 
   filterBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       filter = btn.dataset.filter;
       filterBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
-      animating = false;
       phase = 'overview';
       renderOverview();
     });
   });
 
   container.querySelector('#fc-shuffle').addEventListener('click', () => startSession(deck, true));
-  container.querySelector('#fc-prev').addEventListener('click', () => step(-1));
-  container.querySelector('#fc-next').addEventListener('click', () => step(1));
-  container.querySelector('#fc-review').addEventListener('click', () => markCurrent(false));
-  container.querySelector('#fc-master').addEventListener('click', () => markCurrent(true));
+  onFastTap(container.querySelector('#fc-prev'), () => step(-1));
+  onFastTap(container.querySelector('#fc-next'), () => step(1));
+  onFastTap(container.querySelector('#fc-review'), () => markCurrent(false));
+  onFastTap(container.querySelector('#fc-master'), () => markCurrent(true));
 
   document.addEventListener('keydown', (e) => {
-    if (!isActive() || phase !== 'study' || animating) return;
+    if (!isActive() || phase !== 'study') return;
     if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
     if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'ArrowDown') {
       e.preventDefault();
@@ -440,7 +455,6 @@ export function createFlashcardsView(
 
   return {
     refresh(reset = false) {
-      animating = false;
       if (reset || phase !== 'study') {
         phase = 'overview';
       }

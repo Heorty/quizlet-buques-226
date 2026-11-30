@@ -1,7 +1,8 @@
-import { formatTime, shuffle } from './data.js';
+import { formatTime, onFastTap, shuffle } from './data.js';
 import { renderMiniLeaderboard } from './leaderboard.js';
 
 const TOTAL_QUESTIONS = 10;
+const NEXT_QUESTION_DELAY_MS = 220;
 
 export function createQuizView(container, { getItems, onGameFinish, isActive, isOnscritMode = () => false }) {
   let questions = [];
@@ -10,7 +11,9 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
   let startTs = null;
   let timerId = null;
   let locked = false;
+  let advanceTimer = null;
   let targetQueue = [];
+  let preparedRound = null;
 
   container.innerHTML = `
     <div class="bar">
@@ -35,30 +38,18 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
     }
   }
 
+  function clearAdvanceTimer() {
+    if (advanceTimer) {
+      clearTimeout(advanceTimer);
+      advanceTimer = null;
+    }
+  }
+
   function tick() {
     if (startTs !== null) {
       timerEl.textContent = formatTime(performance.now() - startTs);
     }
     timerId = requestAnimationFrame(tick);
-  }
-
-  function showReady() {
-    stopTimer();
-    questions = [];
-    qIndex = 0;
-    score = 0;
-    startTs = null;
-    locked = false;
-    progressEl.textContent = `0 / ${TOTAL_QUESTIONS}`;
-    timerEl.textContent = '0.00s';
-    restartBtn.hidden = true;
-
-    stage.innerHTML = `
-      <div class="result-card">
-        <button type="button" class="btn btn-primary" id="quiz-launch">Lancer</button>
-      </div>
-    `;
-    stage.querySelector('#quiz-launch').addEventListener('click', startNewQuiz);
   }
 
   function drawUniqueTargets(pool, count) {
@@ -76,16 +67,16 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
     return picked;
   }
 
-  function startNewQuiz() {
-    stopTimer();
-    const onscrit = isOnscritMode();
+  function buildRound(onscrit) {
     const pool = getItems().filter((x) => x.photo && (onscrit ? x.nom : x.buque));
     const chosen = drawUniqueTargets(pool, Math.min(TOTAL_QUESTIONS, pool.length));
     const targetIds = new Set(chosen.map((x) => x.id));
     const distractorPool = shuffle(pool.filter((x) => !targetIds.has(x.id)));
     const uniqueDistractors = distractorPool.length >= chosen.length * 3;
 
-    questions = chosen.map((target, idx) => {
+    const built = chosen.map((target, idx) => {
+      const preload = new Image();
+      preload.src = `./${target.photo}`;
       const distractors = uniqueDistractors
         ? distractorPool.slice(idx * 3, idx * 3 + 3)
         : shuffle(pool.filter((x) => x.id !== target.id)).slice(0, 3);
@@ -94,6 +85,48 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
         options: shuffle([target, ...distractors]),
       };
     });
+    return { onscrit, questions: built };
+  }
+
+  function prepareNextRound() {
+    const onscrit = isOnscritMode();
+    if (getItems().length === 0) return;
+    preparedRound = buildRound(onscrit);
+  }
+
+  function showReady() {
+    stopTimer();
+    clearAdvanceTimer();
+    questions = [];
+    qIndex = 0;
+    score = 0;
+    startTs = null;
+    locked = false;
+    progressEl.textContent = `0 / ${TOTAL_QUESTIONS}`;
+    timerEl.textContent = '0.00s';
+    restartBtn.hidden = true;
+
+    const onscrit = isOnscritMode();
+    if (!preparedRound || preparedRound.onscrit !== onscrit) {
+      prepareNextRound();
+    }
+
+    stage.innerHTML = `
+      <div class="result-card">
+        <button type="button" class="btn btn-primary" id="quiz-launch">Lancer</button>
+      </div>
+    `;
+    stage.querySelector('#quiz-launch').addEventListener('click', startNewQuiz);
+  }
+
+  function startNewQuiz() {
+    stopTimer();
+    clearAdvanceTimer();
+    const onscrit = isOnscritMode();
+    const round =
+      preparedRound && preparedRound.onscrit === onscrit ? preparedRound : buildRound(onscrit);
+    preparedRound = null;
+    questions = round.questions;
 
     qIndex = 0;
     score = 0;
@@ -117,7 +150,7 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
     const onscrit = isOnscritMode();
     stage.innerHTML = `
       <div class="quiz-photo-box">
-        <img src="./${escapeHtml(q.target.photo)}" alt="">
+        <img src="./${escapeHtml(q.target.photo)}" alt="" draggable="false">
       </div>
       <div class="quiz-options">
         ${q.options
@@ -143,12 +176,23 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
     `;
 
     stage.querySelectorAll('.quiz-opt').forEach((btn) => {
-      btn.addEventListener('click', () => chooseOption(Number(btn.dataset.opt)));
+      onFastTap(btn, () => chooseOption(Number(btn.dataset.opt)));
     });
   }
 
+  function advanceNow() {
+    clearAdvanceTimer();
+    qIndex += 1;
+    locked = false;
+    renderQuestion();
+  }
+
   function chooseOption(optIdx) {
-    if (locked || qIndex >= questions.length) return;
+    if (qIndex >= questions.length) return;
+    if (locked) {
+      if (advanceTimer) advanceNow();
+      return;
+    }
     locked = true;
 
     const q = questions[qIndex];
@@ -168,19 +212,17 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
       if (correctIdx >= 0) buttons[correctIdx].classList.add('is-correct');
     }
 
-    setTimeout(() => {
-      qIndex += 1;
-      locked = false;
-      renderQuestion();
-    }, 450);
+    advanceTimer = setTimeout(advanceNow, NEXT_QUESTION_DELAY_MS);
   }
 
   async function finishQuiz() {
+    clearAdvanceTimer();
     const finalMs = Math.round(performance.now() - startTs);
     stopTimer();
     timerEl.textContent = formatTime(finalMs);
     progressEl.textContent = `${questions.length} / ${questions.length}`;
     restartBtn.hidden = true;
+    prepareNextRound();
 
     stage.innerHTML = `
       <div class="result-card">
@@ -223,6 +265,7 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
     },
     stop() {
       stopTimer();
+      clearAdvanceTimer();
     },
   };
 }
