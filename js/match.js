@@ -4,7 +4,7 @@ import { renderMiniLeaderboard } from './leaderboard.js';
 const PAIR_COUNT = 6;
 const PENALTY_MS = 1000;
 
-export function createMatchView(container, { getItems, onGameFinish }) {
+export function createMatchView(container, { getItems, onGameFinish, isOnscritMode = () => false }) {
   let tiles = [];
   let selectedIdx = null;
   let matchedCount = 0;
@@ -76,7 +76,8 @@ export function createMatchView(container, { getItems, onGameFinish }) {
     penaltyEl.classList.remove('is-visible');
     restartBtn.hidden = false;
 
-    const pool = getItems().filter((x) => x.photo && x.buque);
+    const onscrit = isOnscritMode();
+    const pool = getItems().filter((x) => x.photo && (onscrit ? x.nom : x.buque));
     const chosen = shuffle(pool).slice(0, PAIR_COUNT);
 
     const rawTiles = [];
@@ -91,6 +92,9 @@ export function createMatchView(container, { getItems, onGameFinish }) {
       .map((t, idx) => {
         if (t.kind === 'photo') {
           return `<button type="button" class="match-tile match-tile--photo" data-idx="${idx}"><img src="./${escapeHtml(t.item.photo)}" alt=""></button>`;
+        }
+        if (onscrit) {
+          return `<button type="button" class="match-tile" data-idx="${idx}"><span class="match-tile-famss">.onscrit/.onscrite</span><span class="match-tile-buque">${escapeHtml(t.item.nom)}</span></button>`;
         }
         const famss = t.item.famss ? `<span class="match-tile-famss">${escapeHtml(t.item.famss)}</span>` : '';
         return `<button type="button" class="match-tile" data-idx="${idx}"><span class="match-tile-buque">${escapeHtml(t.item.buque)}</span>${famss}</button>`;

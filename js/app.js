@@ -6,14 +6,25 @@ import { createMatchView } from './match.js';
 import { createQuizView } from './quiz.js';
 
 const LS_USER = 'q226_user';
+const LS_ONSCRIT_PROGRESS = 'q226_progress_onscrit';
+const EASTER_CLICKS_TARGET = 13;
 
 let items = [];
 let user = readStoredUser();
 let mastered = new Set();
+let onscritMode = false;
+let onscritMastered = loadOnscritProgress();
+let logoClicks = 0;
+let logoResetTimer = null;
+let toastTimer = null;
 let activeTab = 'flashcards';
 let pendingSubmission = null;
 let viewInitialized = false;
 
+const brandLogo = document.querySelector('#brand-logo');
+const brandTitle = document.querySelector('#brand-title');
+const easterExit = document.querySelector('#easter-exit');
+const toastEl = document.querySelector('#toast');
 const authBtn = document.querySelector('#auth-btn');
 const authModal = document.querySelector('#auth-modal');
 const authGateLogo = document.querySelector('#auth-gate-logo');
@@ -83,8 +94,13 @@ function closeAuthModal() {
 
 const flashcardsView = createFlashcardsView(views.flashcards, {
   getItems: () => items,
-  getMastered: () => mastered,
+  getMastered: () => (onscritMode ? onscritMastered : mastered),
   setMastered: (next) => {
+    if (onscritMode) {
+      onscritMastered = next;
+      localStorage.setItem(LS_ONSCRIT_PROGRESS, JSON.stringify(Array.from(onscritMastered)));
+      return;
+    }
     mastered = next;
     if (user) {
       saveProgress(user, Array.from(mastered));
@@ -93,17 +109,20 @@ const flashcardsView = createFlashcardsView(views.flashcards, {
     }
   },
   isActive: () => activeTab === 'flashcards' && authModal.hidden,
+  isOnscritMode: () => onscritMode,
 });
 
 const matchView = createMatchView(views.match, {
   getItems: () => items,
   onGameFinish: (mode, payload) => submitScore(mode, payload),
+  isOnscritMode: () => onscritMode,
 });
 
 const quizView = createQuizView(views.quiz, {
   getItems: () => items,
   onGameFinish: (mode, payload) => submitScore(mode, payload),
   isActive: () => activeTab === 'quiz' && authModal.hidden,
+  isOnscritMode: () => onscritMode,
 });
 
 const leaderboardView = createLeaderboardView(views.leaderboard, {
@@ -126,6 +145,9 @@ async function saveAndGetStanding(mode, payload) {
 }
 
 async function submitScore(mode, payload) {
+  if (onscritMode) {
+    return { saved: false, isNewBest: false, standing: null };
+  }
   if (!user) {
     return new Promise((resolve) => {
       pendingSubmission = { mode, payload, resolve };
@@ -133,6 +155,27 @@ async function submitScore(mode, payload) {
     });
   }
   return saveAndGetStanding(mode, payload);
+}
+
+function showToast(message, durationMs = 2400) {
+  clearTimeout(toastTimer);
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  toastTimer = setTimeout(() => {
+    toastEl.hidden = true;
+  }, durationMs);
+}
+
+function setOnscritMode(enabled) {
+  onscritMode = enabled;
+  brandTitle.hidden = enabled;
+  easterExit.hidden = !enabled;
+  showToast(enabled ? 'Mode .onscrit 2.26 activé !' : 'Mode normal rétabli');
+
+  if (!viewInitialized) return;
+  if (activeTab === 'flashcards') flashcardsView.refresh(true);
+  if (activeTab === 'match') matchView.start();
+  if (activeTab === 'quiz') quizView.start();
 }
 
 function switchTab(nextTab) {
@@ -166,6 +209,30 @@ function switchTab(nextTab) {
 navTabs.forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
+
+brandLogo.addEventListener('click', () => {
+  clearTimeout(logoResetTimer);
+  logoClicks += 1;
+  logoResetTimer = setTimeout(() => {
+    logoClicks = 0;
+  }, 5000);
+
+  if (logoClicks >= EASTER_CLICKS_TARGET) {
+    logoClicks = 0;
+    clearTimeout(logoResetTimer);
+    setOnscritMode(!onscritMode);
+    return;
+  }
+
+  if (logoClicks >= 8) {
+    const left = EASTER_CLICKS_TARGET - logoClicks;
+    showToast(`Il reste ${left} clic${left > 1 ? 's' : ''}...`);
+  } else if (logoClicks >= 3) {
+    showToast('Continue de cliquer...');
+  }
+});
+
+easterExit.addEventListener('click', () => setOnscritMode(false));
 
 authBtn.addEventListener('click', openAuthModal);
 authClose.addEventListener('click', closeAuthModal);
@@ -229,6 +296,14 @@ authForm.addEventListener('submit', async (e) => {
 function loadAnonProgress() {
   try {
     return new Set(JSON.parse(localStorage.getItem('q226_progress_anon') || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function loadOnscritProgress() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(LS_ONSCRIT_PROGRESS) || '[]'));
   } catch {
     return new Set();
   }

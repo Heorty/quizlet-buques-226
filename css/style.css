@@ -83,6 +83,14 @@ button {
   height: 34px;
   width: auto;
   display: block;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.12s;
+}
+
+.brand-logo:active {
+  transform: scale(0.88);
 }
 
 .brand-title {
@@ -90,6 +98,32 @@ button {
   font-size: 1.35rem;
   font-weight: 700;
   letter-spacing: 0.03em;
+}
+
+.easter-pill {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: var(--text);
+  color: #FFFFFF;
+  padding: 10px 18px;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .nav-tabs {

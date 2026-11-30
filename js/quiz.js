@@ -3,7 +3,7 @@ import { renderMiniLeaderboard } from './leaderboard.js';
 
 const TOTAL_QUESTIONS = 10;
 
-export function createQuizView(container, { getItems, onGameFinish, isActive }) {
+export function createQuizView(container, { getItems, onGameFinish, isActive, isOnscritMode = () => false }) {
   let questions = [];
   let qIndex = 0;
   let score = 0;
@@ -78,7 +78,8 @@ export function createQuizView(container, { getItems, onGameFinish, isActive }) 
 
   function startNewQuiz() {
     stopTimer();
-    const pool = getItems().filter((x) => x.photo && x.buque);
+    const onscrit = isOnscritMode();
+    const pool = getItems().filter((x) => x.photo && (onscrit ? x.nom : x.buque));
     const chosen = drawUniqueTargets(pool, Math.min(TOTAL_QUESTIONS, pool.length));
     const targetIds = new Set(chosen.map((x) => x.id));
     const distractorPool = shuffle(pool.filter((x) => !targetIds.has(x.id)));
@@ -113,6 +114,7 @@ export function createQuizView(container, { getItems, onGameFinish, isActive }) 
     const q = questions[qIndex];
     progressEl.textContent = `${qIndex + 1} / ${questions.length}`;
 
+    const onscrit = isOnscritMode();
     stage.innerHTML = `
       <div class="quiz-photo-box">
         <img src="./${escapeHtml(q.target.photo)}" alt="">
@@ -120,6 +122,14 @@ export function createQuizView(container, { getItems, onGameFinish, isActive }) 
       <div class="quiz-options">
         ${q.options
           .map((opt, idx) => {
+            if (onscrit) {
+              return `
+                <button type="button" class="quiz-opt" data-opt="${idx}">
+                  <span class="quiz-opt-famss">.onscrit/.onscrite</span>
+                  <span class="quiz-opt-buque">${escapeHtml(opt.nom)}</span>
+                </button>
+              `;
+            }
             const fam = opt.famss ? `<span class="quiz-opt-famss">${escapeHtml(opt.famss)}</span>` : '';
             return `
               <button type="button" class="quiz-opt" data-opt="${idx}">

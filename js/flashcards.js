@@ -3,7 +3,10 @@ import { shuffle } from './data.js';
 const SWIPE_THRESHOLD_PX = 80;
 const SWIPE_ANIM_MS = 280;
 
-export function createFlashcardsView(container, { getItems, getMastered, setMastered, isActive }) {
+export function createFlashcardsView(
+  container,
+  { getItems, getMastered, setMastered, isActive, isOnscritMode = () => false }
+) {
   let filter = 'all'; // 'all' | 'review' | 'mastered'
   let phase = 'overview'; // 'overview' | 'study' | 'summary'
   let deck = [];
@@ -46,7 +49,8 @@ export function createFlashcardsView(container, { getItems, getMastered, setMast
   const filterBtns = container.querySelectorAll('[data-filter]');
 
   function getGlobalStats() {
-    const all = getItems().filter((x) => x.photo && (x.buque || x.famss));
+    const onscrit = isOnscritMode();
+    const all = getItems().filter((x) => x.photo && (onscrit ? x.nom : (x.buque || x.famss)));
     const mastered = getMastered();
     const total = all.length;
     const masteredCount = all.filter((x) => mastered.has(x.id)).length;
@@ -165,8 +169,12 @@ export function createFlashcardsView(container, { getItems, getMastered, setMast
     const sessionPct = Math.round(((index + 1) / deck.length) * 100);
     sessionFill.style.width = `${sessionPct}%`;
 
-    const famssHtml = item.famss ? `<div class="fc-famss">${escapeHtml(item.famss)}</div>` : '';
-    const buqueText = item.buque || '—';
+    const onscrit = isOnscritMode();
+    const backHtml = onscrit
+      ? `<div class="fc-famss">.onscrit/.onscrite</div><div class="fc-buque">${escapeHtml(item.nom)}</div>`
+      : `<div class="fc-buque">${escapeHtml(item.buque || '—')}</div>${
+          item.famss ? `<div class="fc-famss">${escapeHtml(item.famss)}</div>` : ''
+        }<div class="fc-nom">${escapeHtml(item.nom)}</div>`;
 
     stage.innerHTML = `
       <div class="fc-swipe${animateEnter ? ' is-enter' : ''}" id="fc-swipe">
@@ -177,9 +185,7 @@ export function createFlashcardsView(container, { getItems, getMastered, setMast
             <img src="./${escapeHtml(item.photo)}" alt="" loading="eager" draggable="false">
           </div>
           <div class="fc-face fc-back">
-            <div class="fc-buque">${escapeHtml(buqueText)}</div>
-            ${famssHtml}
-            <div class="fc-nom">${escapeHtml(item.nom)}</div>
+            ${backHtml}
           </div>
         </div>
       </div>
