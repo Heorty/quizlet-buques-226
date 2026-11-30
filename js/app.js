@@ -34,7 +34,6 @@ const authFamss = document.querySelector('#auth-famss');
 const authError = document.querySelector('#auth-error');
 const authLogout = document.querySelector('#auth-logout');
 const authClose = document.querySelector('#auth-close');
-const buquesList = document.querySelector('#buques-list');
 
 const navTabs = document.querySelectorAll('.nav-tab');
 const views = {
@@ -320,11 +319,6 @@ async function init() {
     console.error(err);
     return;
   }
-
-  const uniqueBuques = Array.from(new Set(items.map((x) => x.buque).filter(Boolean))).sort((a, b) =>
-    a.localeCompare(b, 'fr')
-  );
-  buquesList.innerHTML = uniqueBuques.map((b) => `<option value="${b.replace(/"/g, '&quot;')}"></option>`).join('');
 
   if (user) {
     const savedIds = await loadProgress(user);
