@@ -1,4 +1,4 @@
-import { formatTime, onFastTap, shuffle } from './data.js';
+import { escapeHtml, formatTime, onFastTap, shuffle } from './data.js';
 import { centerMiniLeaderboard, renderMiniLeaderboard } from './leaderboard.js';
 
 const PAIR_COUNT = 6;
@@ -12,6 +12,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
   let penaltyMs = 0;
   let startTs = null;
   let timerId = null;
+  let lastTimerText = '';
   let badPair = null;
   let penaltyTimer = null;
   let preparedRound = null;
@@ -34,7 +35,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
 
   function stopTimer() {
     if (timerId) {
-      cancelAnimationFrame(timerId);
+      clearInterval(timerId);
       timerId = null;
     }
   }
@@ -52,8 +53,18 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
   }
 
   function tick() {
-    timerEl.textContent = formatTime(currentElapsedMs());
-    timerId = requestAnimationFrame(tick);
+    const txt = formatTime(currentElapsedMs());
+    if (txt !== lastTimerText) {
+      lastTimerText = txt;
+      timerEl.textContent = txt;
+    }
+  }
+
+  function startTimer() {
+    lastTimerText = '0.00s';
+    timerEl.textContent = '0.00s';
+    startTs = performance.now();
+    timerId = setInterval(tick, 50);
   }
 
   function buildRound(onscrit) {
@@ -138,8 +149,7 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
       onFastTap(btn, () => onTileClick(Number(btn.dataset.idx)));
     });
 
-    startTs = performance.now();
-    timerId = requestAnimationFrame(tick);
+    startTimer();
   }
 
   function onTileClick(idx) {
@@ -263,12 +273,4 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
       clearBadPair();
     },
   };
-}
-
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }

@@ -1,4 +1,4 @@
-import { formatTime } from './data.js';
+import { escapeHtml, formatTime } from './data.js';
 import { getLeaderboard } from './firebase.js';
 
 export function createLeaderboardView(container, { getUser }) {
@@ -18,11 +18,11 @@ export function createLeaderboardView(container, { getUser }) {
   const bodyEl = container.querySelector('#lb-body');
   const modeBtns = container.querySelectorAll('[data-lb]');
 
-  async function render() {
+  async function render(force = false) {
     bodyEl.innerHTML = `<div class="empty-box" style="border:none;max-width:none;">Chargement...</div>`;
     let rows = [];
     try {
-      rows = await getLeaderboard(mode);
+      rows = await getLeaderboard(mode, { force });
     } catch (err) {
       bodyEl.innerHTML = `<div class="empty-box" style="border:none;max-width:none;">Erreur de chargement.</div>`;
       return;
@@ -78,14 +78,14 @@ export function createLeaderboardView(container, { getUser }) {
     });
   });
 
-  container.querySelector('#lb-refresh').addEventListener('click', render);
+  container.querySelector('#lb-refresh').addEventListener('click', () => render(true));
 
   return {
-    refresh: render,
+    refresh: () => render(false),
     setMode(nextMode) {
       mode = nextMode;
       modeBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.lb === mode));
-      render();
+      render(false);
     },
   };
 }
@@ -130,12 +130,4 @@ export function centerMiniLeaderboard(containerEl) {
   const rowRect = meRow.getBoundingClientRect();
   const offset = rowRect.top - boxRect.top - (box.clientHeight - meRow.offsetHeight) / 2;
   box.scrollTop = Math.max(0, box.scrollTop + offset);
-}
-
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }

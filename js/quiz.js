@@ -1,4 +1,4 @@
-import { formatTime, onFastTap, shuffle } from './data.js';
+import { escapeHtml, formatTime, onFastTap, shuffle } from './data.js';
 import { centerMiniLeaderboard, renderMiniLeaderboard } from './leaderboard.js';
 
 const TOTAL_QUESTIONS = 10;
@@ -10,6 +10,7 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
   let score = 0;
   let startTs = null;
   let timerId = null;
+  let lastTimerText = '';
   let locked = false;
   let advanceTimer = null;
   let targetQueue = [];
@@ -33,7 +34,7 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
 
   function stopTimer() {
     if (timerId) {
-      cancelAnimationFrame(timerId);
+      clearInterval(timerId);
       timerId = null;
     }
   }
@@ -46,10 +47,19 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
   }
 
   function tick() {
-    if (startTs !== null) {
-      timerEl.textContent = formatTime(performance.now() - startTs);
+    if (startTs === null) return;
+    const txt = formatTime(performance.now() - startTs);
+    if (txt !== lastTimerText) {
+      lastTimerText = txt;
+      timerEl.textContent = txt;
     }
-    timerId = requestAnimationFrame(tick);
+  }
+
+  function startTimer() {
+    lastTimerText = '0.00s';
+    timerEl.textContent = '0.00s';
+    startTs = performance.now();
+    timerId = setInterval(tick, 50);
   }
 
   function drawUniqueTargets(pool, count) {
@@ -132,9 +142,7 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
     score = 0;
     locked = false;
     restartBtn.hidden = false;
-    startTs = performance.now();
-    timerEl.textContent = '0.00s';
-    timerId = requestAnimationFrame(tick);
+    startTimer();
     renderQuestion();
   }
 
@@ -269,12 +277,4 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
       clearAdvanceTimer();
     },
   };
-}
-
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }

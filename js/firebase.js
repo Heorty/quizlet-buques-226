@@ -5,8 +5,13 @@ const LS_MATCH = 'q226_scores_match';
 const LS_QUIZ = 'q226_scores_quiz';
 const LS_PROGRESS_PREFIX = 'q226_progress_';
 const LS_STATS_PREFIX = 'q226_stats_';
+const LEADERBOARD_TTL_MS = 45000;
 
 let firestorePromise = null;
+const leaderboardCache = {
+  match: { rows: null, ts: 0 },
+  quiz: { rows: null, ts: 0 },
+};
 
 async function getDb() {
   if (!isFirebaseConfigured()) return null;
@@ -41,6 +46,24 @@ function writeLocalMap(key, map) {
   localStorage.setItem(key, JSON.stringify(map));
 }
 
+function sortLeaderboardRows(mode, rows) {
+  if (mode === 'quiz') {
+    rows.sort((a, b) => (b.score - a.score) || (a.timeMs - b.timeMs));
+  } else {
+    rows.sort((a, b) => a.timeMs - b.timeMs);
+  }
+  return rows;
+}
+
+function upsertCachedScore(mode, entry) {
+  const cached = leaderboardCache[mode];
+  if (!cached || !Array.isArray(cached.rows)) return;
+  const next = cached.rows.filter((r) => r.key !== entry.key);
+  next.push(entry);
+  sortLeaderboardRows(mode, next);
+  cached.rows = next;
+}
+
 export async function saveMatchScore(user, timeMs) {
   const entry = {
     key: user.key,
@@ -58,6 +81,7 @@ export async function saveMatchScore(user, timeMs) {
     const prev = snap.exists() ? snap.data() : null;
     if (!prev || timeMs < prev.timeMs) {
       await fs.setDoc(ref, entry);
+      upsertCachedScore('match', entry);
       return { saved: true, isNewBest: true, bestTimeMs: timeMs };
     }
     return { saved: false, isNewBest: false, bestTimeMs: prev.timeMs };
@@ -68,6 +92,7 @@ export async function saveMatchScore(user, timeMs) {
   if (!prev || timeMs < prev.timeMs) {
     map[user.key] = entry;
     writeLocalMap(LS_MATCH, map);
+    upsertCachedScore('match', entry);
     return { saved: true, isNewBest: true, bestTimeMs: timeMs };
   }
   return { saved: false, isNewBest: false, bestTimeMs: prev.timeMs };
@@ -98,6 +123,7 @@ export async function saveQuizScore(user, score, total, timeMs) {
     const prev = snap.exists() ? snap.data() : null;
     if (isBetterQuiz(entry, prev)) {
       await fs.setDoc(ref, entry);
+      upsertCachedScore('quiz', entry);
       return { saved: true, isNewBest: true };
     }
     return { saved: false, isNewBest: false };
@@ -108,12 +134,19 @@ export async function saveQuizScore(user, score, total, timeMs) {
   if (isBetterQuiz(entry, prev)) {
     map[user.key] = entry;
     writeLocalMap(LS_QUIZ, map);
+    upsertCachedScore('quiz', entry);
     return { saved: true, isNewBest: true };
   }
   return { saved: false, isNewBest: false };
 }
 
-async function fetchSortedLeaderboard(mode) {
+async function fetchSortedLeaderboard(mode, { force = false } = {}) {
+  const cached = leaderboardCache[mode];
+  const now = Date.now();
+  if (!force && cached && Array.isArray(cached.rows) && now - cached.ts < LEADERBOARD_TTL_MS) {
+    return cached.rows;
+  }
+
   const col = mode === 'quiz' ? 'scores_quiz' : 'scores_match';
   const lsKey = mode === 'quiz' ? LS_QUIZ : LS_MATCH;
   let rows = [];
@@ -127,16 +160,13 @@ async function fetchSortedLeaderboard(mode) {
     rows = Object.values(readLocalMap(lsKey));
   }
 
-  if (mode === 'quiz') {
-    rows.sort((a, b) => (b.score - a.score) || (a.timeMs - b.timeMs));
-  } else {
-    rows.sort((a, b) => a.timeMs - b.timeMs);
-  }
+  sortLeaderboardRows(mode, rows);
+  leaderboardCache[mode] = { rows, ts: now };
   return rows;
 }
 
-export async function getLeaderboard(mode) {
-  const rows = await fetchSortedLeaderboard(mode);
+export async function getLeaderboard(mode, opts = {}) {
+  const rows = await fetchSortedLeaderboard(mode, opts);
   return rows.slice(0, 50);
 }
 
@@ -185,12 +215,12 @@ export async function loadProgress(user) {
   return local;
 }
 
-export async function saveProgress(user, masteredIds) {
+export async function saveProgress(user, masteredIds, { remote = true } = {}) {
   const lsKey = `${LS_PROGRESS_PREFIX}${user.key}`;
   const clean = Array.from(new Set(masteredIds));
   localStorage.setItem(lsKey, JSON.stringify(clean));
 
-  if (!user || !user.key) return;
+  if (!remote || !user || !user.key) return;
   const ctx = await getDb();
   if (!ctx) return;
 
@@ -351,12 +381,13 @@ export async function loadStats(user) {
   return merged;
 }
 
-export async function saveStats(user, stats) {
+export async function saveStats(user, stats, { remote = true } = {}) {
   if (!user || !user.key) return;
   const lsKey = `${LS_STATS_PREFIX}${user.key}`;
   const clean = { ...normalizeStats(stats), updatedAt: Date.now() };
   localStorage.setItem(lsKey, JSON.stringify(clean));
 
+  if (!remote) return;
   const ctx = await getDb();
   if (!ctx) return;
 

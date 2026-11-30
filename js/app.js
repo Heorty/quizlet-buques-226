@@ -17,12 +17,19 @@ import { createQuizView } from './quiz.js';
 const LS_USER = 'q226_user';
 const LS_ONSCRIT_PROGRESS = 'q226_progress_onscrit';
 const EASTER_CLICKS_TARGET = 13;
+const IDLE_TIMEOUT_MS = 60000;
+const PROGRESS_DEBOUNCE_MS = 3000;
+const REMOTE_SYNC_INTERVAL_MS = 180000;
 
 let items = [];
 let user = readStoredUser();
 let mastered = new Set();
 let stats = createEmptyStats();
 let swipeSaveCounter = 0;
+let progressDirty = false;
+let statsDirty = false;
+let progressDebounceTimer = null;
+let lastActivityAt = Date.now();
 let activeSince = document.visibilityState === 'visible' ? Date.now() : null;
 let onscritMode = false;
 let onscritMastered = loadOnscritProgress();
@@ -95,15 +102,44 @@ function formatDuration(ms) {
   return m ? `${h}h ${m} min` : `${h}h`;
 }
 
-function flushTimeSpent(persist = false) {
+function flushTimeSpent({ remote = false } = {}) {
   const now = Date.now();
   if (activeSince !== null && user) {
-    const delta = Math.min(120000, Math.max(0, now - activeSince));
-    stats.timeSpentMs += delta;
+    const activeEnd = Math.min(now, lastActivityAt + IDLE_TIMEOUT_MS);
+    const delta = Math.max(0, activeEnd - activeSince);
+    if (delta > 0) {
+      stats.timeSpentMs += delta;
+      statsDirty = true;
+    }
   }
-  activeSince = document.visibilityState === 'visible' ? now : null;
-  if (persist && user) {
-    saveStats(user, stats);
+  const isIdle = now - lastActivityAt >= IDLE_TIMEOUT_MS;
+  activeSince = document.visibilityState === 'visible' && !isIdle ? now : null;
+  if (user && (statsDirty || remote)) {
+    saveStats(user, stats, { remote });
+    if (remote) statsDirty = false;
+  }
+}
+
+function flushAllRemote() {
+  flushTimeSpent({ remote: false });
+  if (!user) return;
+  if (progressDirty) {
+    clearTimeout(progressDebounceTimer);
+    progressDebounceTimer = null;
+    progressDirty = false;
+    saveProgress(user, Array.from(mastered), { remote: true });
+  }
+  if (statsDirty) {
+    statsDirty = false;
+    saveStats(user, stats, { remote: true });
+  }
+}
+
+function noteUserActivity() {
+  const now = Date.now();
+  lastActivityAt = now;
+  if (activeSince === null && document.visibilityState === 'visible') {
+    activeSince = now;
   }
 }
 
@@ -181,7 +217,7 @@ function openAuthModal() {
     matchView.stop();
     quizView.stop();
   } else {
-    flushTimeSpent(false);
+    flushTimeSpent({ remote: false });
     renderProfilePanel();
   }
 
@@ -220,7 +256,14 @@ const flashcardsView = createFlashcardsView(views.flashcards, {
     }
     mastered = next;
     if (user) {
-      saveProgress(user, Array.from(mastered));
+      saveProgress(user, Array.from(mastered), { remote: false });
+      progressDirty = true;
+      clearTimeout(progressDebounceTimer);
+      progressDebounceTimer = setTimeout(() => {
+        if (!user || !progressDirty) return;
+        progressDirty = false;
+        saveProgress(user, Array.from(mastered), { remote: true });
+      }, PROGRESS_DEBOUNCE_MS);
     } else {
       localStorage.setItem('q226_progress_anon', JSON.stringify(Array.from(mastered)));
     }
@@ -238,13 +281,11 @@ const flashcardsView = createFlashcardsView(views.flashcards, {
     } else {
       stats.currentCardStreak = 0;
     }
+    statsDirty = true;
     if (user) {
       swipeSaveCounter += 1;
-      if (swipeSaveCounter % 5 === 0) {
-        flushTimeSpent(true);
-      } else {
-        localStorage.setItem(`q226_stats_${user.key}`, JSON.stringify({ ...stats, updatedAt: Date.now() }));
-      }
+      const syncRemote = swipeSaveCounter % 10 === 0;
+      flushTimeSpent({ remote: syncRemote });
     }
   },
 });
@@ -267,7 +308,7 @@ const leaderboardView = createLeaderboardView(views.leaderboard, {
 });
 
 async function saveAndGetStanding(mode, payload) {
-  flushTimeSpent(false);
+  flushTimeSpent({ remote: false });
   if (mode === 'match') {
     stats.matchGames += 1;
     stats.matchAttempts += payload.attempts || 6;
@@ -291,7 +332,8 @@ async function saveAndGetStanding(mode, payload) {
       stats.quizBestTimeMs = payload.timeMs;
     }
   }
-  saveStats(user, stats);
+  statsDirty = false;
+  saveStats(user, stats, { remote: true });
 
   const res =
     mode === 'match'
@@ -300,7 +342,7 @@ async function saveAndGetStanding(mode, payload) {
 
   let standing = null;
   try {
-    standing = await getLeaderboardAround(mode, user.key, 2);
+    standing = await getLeaderboardAround(mode, user.key);
   } catch {
     standing = null;
   }
@@ -411,11 +453,13 @@ profileEditToggle.addEventListener('click', () => {
 });
 
 function handleLogout() {
-  flushTimeSpent(true);
+  flushAllRemote();
   user = null;
   localStorage.removeItem(LS_USER);
   mastered = loadAnonProgress();
   stats = createEmptyStats();
+  progressDirty = false;
+  statsDirty = false;
   renderAuthButton();
   openAuthModal();
 }
@@ -513,16 +557,22 @@ async function init() {
   }
 }
 
-setInterval(() => flushTimeSpent(true), 30000);
+setInterval(() => flushTimeSpent({ remote: false }), 30000);
+setInterval(flushAllRemote, REMOTE_SYNC_INTERVAL_MS);
+
+['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach((evt) => {
+  window.addEventListener(evt, noteUserActivity, { passive: true });
+});
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
-    flushTimeSpent(true);
+    flushAllRemote();
   } else {
-    activeSince = Date.now();
+    lastActivityAt = Date.now();
+    activeSince = lastActivityAt;
   }
 });
 
-window.addEventListener('pagehide', () => flushTimeSpent(true));
+window.addEventListener('pagehide', flushAllRemote);
 
 init();

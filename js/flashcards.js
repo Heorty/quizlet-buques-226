@@ -1,4 +1,4 @@
-import { onFastTap, shuffle } from './data.js';
+import { escapeHtml, onFastTap, shuffle } from './data.js';
 
 const SWIPE_THRESHOLD_PX = 80;
 const SWIPE_ANIM_MS = 280;
@@ -461,12 +461,4 @@ export function createFlashcardsView(
       render();
     },
   };
-}
-
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }

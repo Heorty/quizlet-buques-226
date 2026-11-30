@@ -3,7 +3,7 @@
  */
 
 export async function loadOnscrits() {
-  const res = await fetch('./tablal_226.csv');
+  const res = await fetch('./tablal_226.csv', { cache: 'no-cache' });
   if (!res.ok) {
     throw new Error(`Impossible de charger tablal_226.csv (${res.status})`);
   }
@@ -108,4 +108,12 @@ export function onFastTap(el, handler) {
   el.addEventListener('click', (e) => {
     if (e.detail === 0) handler(e);
   });
+}
+
+export function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
