@@ -4,7 +4,10 @@ import { centerMiniLeaderboard, renderMiniLeaderboard } from './leaderboard.js';
 const PAIR_COUNT = 6;
 const PENALTY_MS = 1000;
 
-export function createMatchView(container, { getItems, onGameFinish, isOnscritMode = () => false }) {
+export function createMatchView(
+  container,
+  { getItems, onGameFinish, isOnscritMode = () => false, onWrongPair = () => {} }
+) {
   let tiles = [];
   let selectedIdx = null;
   let matchedCount = 0;
@@ -206,6 +209,9 @@ export function createMatchView(container, { getItems, onGameFinish, isOnscritMo
       }
     } else {
       penaltyMs += PENALTY_MS;
+      if (!isOnscritMode()) {
+        onWrongPair(first.item, tile.item);
+      }
       firstBtn.classList.remove('is-selected');
       firstBtn.classList.add('is-bad');
       btn.classList.add('is-bad');

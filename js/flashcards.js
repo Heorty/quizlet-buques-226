@@ -406,7 +406,7 @@ export function createFlashcardsView(
     setMastered(mastered);
     sessionResults.set(item.id, isMastered);
     if (!isOnscritMode()) {
-      onSwipe(isMastered);
+      onSwipe(isMastered, item);
     }
 
     if (index + 1 >= deck.length) {

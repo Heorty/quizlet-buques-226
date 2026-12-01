@@ -1,7 +1,8 @@
-import { formatTime, loadOnscrits, slugify } from './data.js';
+import { escapeHtml, formatTime, loadOnscrits, slugify } from './data.js';
 import {
   createEmptyStats,
   getLeaderboardAround,
+  getUserTopOneStatus,
   loadProgress,
   loadStats,
   saveMatchScore,
@@ -21,10 +22,95 @@ const IDLE_TIMEOUT_MS = 60000;
 const PROGRESS_DEBOUNCE_MS = 3000;
 const REMOTE_SYNC_INTERVAL_MS = 180000;
 
+const RARITY_LABELS = {
+  common: 'Commun',
+  rare: 'Rare',
+  epic: 'Épique',
+  legendary: 'Légendaire',
+  secret: 'Secret',
+};
+
+const ACHIEVEMENTS = [
+  {
+    id: 'cards_50',
+    title: 'Gadzart de rang 3',
+    desc: 'Connaître 50% des cartes',
+    rarity: 'common',
+    check: (ctx) => ctx.completionPct >= 50,
+  },
+  {
+    id: 'cards_75',
+    title: 'Gadzart de rang 2',
+    desc: 'Connaître 75% des cartes',
+    rarity: 'rare',
+    check: (ctx) => ctx.completionPct >= 75,
+  },
+  {
+    id: 'cards_100',
+    title: 'Gadzart de rang 1',
+    desc: 'Connaître 100% des cartes',
+    rarity: 'legendary',
+    check: (ctx) => ctx.completionPct >= 100 && ctx.totalCards > 0,
+  },
+  {
+    id: 'match_sub10',
+    title: 'Rapide comme Razmo 60',
+    desc: 'Sub 10s au Match',
+    rarity: 'rare',
+    check: (ctx) => ctx.stats.matchBestMs !== null && ctx.stats.matchBestMs < 10000,
+  },
+  {
+    id: 'match_sub5',
+    title: 'Rapide comme Rapido 60',
+    desc: 'Sub 5s au Match',
+    rarity: 'legendary',
+    check: (ctx) => ctx.stats.matchBestMs !== null && ctx.stats.matchBestMs < 5000,
+  },
+  {
+    id: 'games_100',
+    title: 'HM Quizlet',
+    desc: '100 parties jouées',
+    rarity: 'rare',
+    check: (ctx) => ctx.totalGames >= 100,
+  },
+  {
+    id: 'games_500',
+    title: "Va t'usiner la zapointe",
+    desc: '500 parties jouées',
+    rarity: 'epic',
+    check: (ctx) => ctx.totalGames >= 500,
+  },
+  {
+    id: 'games_1000',
+    title: "Autiste de Prom'ss",
+    desc: '1000 parties jouées',
+    rarity: 'legendary',
+    check: (ctx) => ctx.totalGames >= 1000,
+  },
+  {
+    id: 'egg_onscrit',
+    title: 'Mode .onscrit 2.26',
+    desc: "13 clics sur le logo Amtrad's",
+    rarity: 'secret',
+    hidden: true,
+    check: (ctx) => ctx.eggs.has('egg_onscrit'),
+  },
+  {
+    id: 'egg_self_miss',
+    title: "zaser'ssem'ss...",
+    desc: 'Se tromper sur sa propre tête',
+    rarity: 'secret',
+    hidden: true,
+    check: (ctx) => ctx.eggs.has('egg_self_miss'),
+  },
+];
+
 let items = [];
 let user = readStoredUser();
 let mastered = new Set();
 let stats = createEmptyStats();
+let knownAchievements = new Set();
+let topOne = { match: false, quiz: false, any: false };
 let swipeSaveCounter = 0;
 let progressDirty = false;
 let statsDirty = false;
@@ -84,11 +170,76 @@ function makeUserKey(buque, famss) {
 
 function renderAuthButton() {
   if (user) {
-    authBtn.textContent = `${user.buque} · ${user.famss}`;
+    authBtn.textContent = `${topOne.any ? '👑 ' : ''}${user.buque} · ${user.famss}`;
     authBtn.classList.add('is-logged');
   } else {
     authBtn.textContent = 'Connexion';
     authBtn.classList.remove('is-logged');
+  }
+}
+
+function getAchievementContext() {
+  const playableCards = items.filter((x) => x.photo && (x.buque || x.famss));
+  const totalCards = playableCards.length;
+  const masteredCount = playableCards.filter((x) => mastered.has(x.id)).length;
+  const completionPct = totalCards ? Math.round((masteredCount / totalCards) * 100) : 0;
+  const totalGames = stats.matchGames + stats.quizGames;
+  const eggs = new Set(stats.unlockedEggs || []);
+  return { totalCards, masteredCount, completionPct, totalGames, stats, eggs };
+}
+
+function computeUnlockedAchievements() {
+  const ctx = getAchievementContext();
+  return new Set(ACHIEVEMENTS.filter((a) => a.check(ctx)).map((a) => a.id));
+}
+
+function syncKnownAchievements(announce = false) {
+  const current = computeUnlockedAchievements();
+  if (announce) {
+    for (const ach of ACHIEVEMENTS) {
+      if (current.has(ach.id) && !knownAchievements.has(ach.id)) {
+        if (ach.id !== 'egg_self_miss') {
+          showToast(`Succès débloqué : ${ach.title}`);
+        }
+        break;
+      }
+    }
+  }
+  knownAchievements = current;
+}
+
+function isCurrentUserCard(item) {
+  if (!user || !item || !item.buque) return false;
+  return slugify(item.buque) === slugify(user.buque);
+}
+
+function unlockEgg(eggId) {
+  if (!user) return;
+  const eggs = new Set(stats.unlockedEggs || []);
+  if (eggs.has(eggId)) return;
+  eggs.add(eggId);
+  stats.unlockedEggs = Array.from(eggs);
+  statsDirty = false;
+  saveStats(user, stats, { remote: true });
+  syncKnownAchievements(true);
+}
+
+function handleSelfMiss(item) {
+  if (!isCurrentUserCard(item)) return;
+  showToast("zaser'ssem'ss...");
+  unlockEgg('egg_self_miss');
+}
+
+async function refreshTopOne() {
+  if (!user) {
+    topOne = { match: false, quiz: false, any: false };
+    renderAuthButton();
+    return;
+  }
+  topOne = await getUserTopOneStatus(user.key);
+  renderAuthButton();
+  if (!authModal.hidden && !profilePanel.hidden) {
+    authModalTitle.textContent = `${topOne.any ? '👑 ' : ''}${user.buque} · ${user.famss}`;
   }
 }
 
@@ -144,12 +295,8 @@ function noteUserActivity() {
 }
 
 function renderProfilePanel() {
-  const playableCards = items.filter((x) => x.photo && (x.buque || x.famss));
-  const totalCards = playableCards.length;
-  const masteredCount = playableCards.filter((x) => mastered.has(x.id)).length;
-  const completionPct = totalCards ? Math.round((masteredCount / totalCards) * 100) : 0;
-
-  const totalGames = stats.matchGames + stats.quizGames;
+  const { totalCards, masteredCount, completionPct, totalGames } = getAchievementContext();
+  const unlockedIds = computeUnlockedAchievements();
   const cardRate = stats.cardsSwiped ? `${Math.round((stats.cardsMasteredActions / stats.cardsSwiped) * 100)}%` : '—';
   const matchRate = stats.matchAttempts ? `${Math.round((stats.matchCorrect / stats.matchAttempts) * 100)}%` : '—';
   const quizRate = stats.quizQuestions ? `${Math.round((stats.quizCorrect / stats.quizQuestions) * 100)}%` : '—';
@@ -160,6 +307,21 @@ function renderProfilePanel() {
     stats.quizBestScore !== null
       ? `${stats.quizBestScore}/10${stats.quizBestTimeMs !== null ? ` · ${formatTime(stats.quizBestTimeMs)}` : ''}`
       : '—';
+
+  const achHtml = ACHIEVEMENTS.map((a) => {
+    const unlocked = unlockedIds.has(a.id);
+    const title = unlocked || !a.hidden ? a.title : '???';
+    const desc = unlocked || !a.hidden ? a.desc : 'Succès caché';
+    return `
+      <div class="ach-card is-${a.rarity}${unlocked ? '' : ' is-locked'}">
+        <div class="ach-top">
+          <span class="ach-title">${escapeHtml(title)}</span>
+          <span class="ach-rarity">${RARITY_LABELS[a.rarity]}</span>
+        </div>
+        <div class="ach-desc">${escapeHtml(desc)}</div>
+      </div>
+    `;
+  }).join('');
 
   profileStatsEl.innerHTML = `
     <div class="profile-kpis">
@@ -208,6 +370,13 @@ function renderProfilePanel() {
         <div class="profile-mode-meta">${stats.quizGames} parties · 10/10 : ${stats.quizPerfects} · Record : ${quizBest}</div>
       </div>
     </div>
+    <div class="ach-section">
+      <div class="ach-head">
+        <span>Succès</span>
+        <span>${unlockedIds.size}/${ACHIEVEMENTS.length}</span>
+      </div>
+      <div class="ach-grid">${achHtml}</div>
+    </div>
   `;
 }
 
@@ -224,7 +393,7 @@ function openAuthModal() {
   authError.hidden = true;
   authBuque.value = user ? user.buque : '';
   authFamss.value = user ? user.famss : '';
-  authModalTitle.textContent = user ? `${user.buque} · ${user.famss}` : 'Connexion';
+  authModalTitle.textContent = user ? `${topOne.any ? '👑 ' : ''}${user.buque} · ${user.famss}` : 'Connexion';
   authCard.classList.toggle('is-profile', !isGate);
   authModal.classList.toggle('is-gate', isGate);
   authClose.hidden = isGate;
@@ -270,7 +439,7 @@ const flashcardsView = createFlashcardsView(views.flashcards, {
   },
   isActive: () => activeTab === 'flashcards' && authModal.hidden,
   isOnscritMode: () => onscritMode,
-  onSwipe: (isMastered) => {
+  onSwipe: (isMastered, item) => {
     stats.cardsSwiped += 1;
     if (isMastered) {
       stats.cardsMasteredActions += 1;
@@ -280,8 +449,10 @@ const flashcardsView = createFlashcardsView(views.flashcards, {
       }
     } else {
       stats.currentCardStreak = 0;
+      handleSelfMiss(item);
     }
     statsDirty = true;
+    syncKnownAchievements(true);
     if (user) {
       swipeSaveCounter += 1;
       const syncRemote = swipeSaveCounter % 10 === 0;
@@ -294,6 +465,11 @@ const matchView = createMatchView(views.match, {
   getItems: () => items,
   onGameFinish: (mode, payload) => submitScore(mode, payload),
   isOnscritMode: () => onscritMode,
+  onWrongPair: (a, b) => {
+    if (isCurrentUserCard(a) || isCurrentUserCard(b)) {
+      handleSelfMiss(isCurrentUserCard(a) ? a : b);
+    }
+  },
 });
 
 const quizView = createQuizView(views.quiz, {
@@ -301,6 +477,7 @@ const quizView = createQuizView(views.quiz, {
   onGameFinish: (mode, payload) => submitScore(mode, payload),
   isActive: () => activeTab === 'quiz' && authModal.hidden,
   isOnscritMode: () => onscritMode,
+  onWrongAnswer: (target) => handleSelfMiss(target),
 });
 
 const leaderboardView = createLeaderboardView(views.leaderboard, {
@@ -334,6 +511,7 @@ async function saveAndGetStanding(mode, payload) {
   }
   statsDirty = false;
   saveStats(user, stats, { remote: true });
+  syncKnownAchievements(true);
 
   const res =
     mode === 'match'
@@ -346,6 +524,7 @@ async function saveAndGetStanding(mode, payload) {
   } catch {
     standing = null;
   }
+  refreshTopOne();
   return { ...res, standing };
 }
 
@@ -376,6 +555,7 @@ function setOnscritMode(enabled) {
   brandTitle.hidden = enabled;
   easterExit.hidden = !enabled;
   showToast(enabled ? 'Mode .onscrit 2.26 activé !' : 'Mode normal rétabli');
+  if (enabled) unlockEgg('egg_onscrit');
 
   if (!viewInitialized) return;
   if (activeTab === 'flashcards') flashcardsView.refresh(true);
@@ -458,6 +638,8 @@ function handleLogout() {
   localStorage.removeItem(LS_USER);
   mastered = loadAnonProgress();
   stats = createEmptyStats();
+  knownAchievements = new Set();
+  topOne = { match: false, quiz: false, any: false };
   progressDirty = false;
   statsDirty = false;
   renderAuthButton();
@@ -491,9 +673,11 @@ authForm.addEventListener('submit', async (e) => {
   const [savedIds, loadedStats] = await Promise.all([loadProgress(user), loadStats(user)]);
   mastered = new Set([...mastered, ...savedIds]);
   stats = loadedStats;
+  syncKnownAchievements(false);
   activeSince = document.visibilityState === 'visible' ? Date.now() : null;
   saveProgress(user, Array.from(mastered));
   saveStats(user, stats);
+  refreshTopOne();
 
   const pending = pendingSubmission;
   pendingSubmission = null;
@@ -548,7 +732,9 @@ async function init() {
     const [savedIds, loadedStats] = await Promise.all([loadProgress(user), loadStats(user)]);
     mastered = new Set([...mastered, ...savedIds]);
     stats = loadedStats;
+    syncKnownAchievements(false);
     activeSince = document.visibilityState === 'visible' ? Date.now() : null;
+    refreshTopOne();
     const hashTab = window.location.hash.replace('#', '');
     switchTab(views[hashTab] ? hashTab : 'flashcards');
     viewInitialized = true;

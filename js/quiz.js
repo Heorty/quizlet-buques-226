@@ -4,7 +4,10 @@ import { centerMiniLeaderboard, renderMiniLeaderboard } from './leaderboard.js';
 const TOTAL_QUESTIONS = 10;
 const NEXT_QUESTION_DELAY_MS = 220;
 
-export function createQuizView(container, { getItems, onGameFinish, isActive, isOnscritMode = () => false }) {
+export function createQuizView(
+  container,
+  { getItems, onGameFinish, isActive, isOnscritMode = () => false, onWrongAnswer = () => {} }
+) {
   let questions = [];
   let qIndex = 0;
   let score = 0;
@@ -218,6 +221,9 @@ export function createQuizView(container, { getItems, onGameFinish, isActive, is
       buttons[optIdx].classList.add('is-wrong');
       const correctIdx = q.options.findIndex((o) => o.id === q.target.id);
       if (correctIdx >= 0) buttons[correctIdx].classList.add('is-correct');
+      if (!isOnscritMode()) {
+        onWrongAnswer(q.target);
+      }
     }
 
     advanceTimer = setTimeout(advanceNow, NEXT_QUESTION_DELAY_MS);

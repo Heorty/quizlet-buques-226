@@ -188,6 +188,21 @@ export async function getLeaderboardAround(mode, userKey) {
   };
 }
 
+export async function getUserTopOneStatus(userKey) {
+  if (!userKey) return { match: false, quiz: false, any: false };
+  try {
+    const [matchRows, quizRows] = await Promise.all([
+      fetchSortedLeaderboard('match'),
+      fetchSortedLeaderboard('quiz'),
+    ]);
+    const match = Boolean(matchRows[0] && matchRows[0].key === userKey);
+    const quiz = Boolean(quizRows[0] && quizRows[0].key === userKey);
+    return { match, quiz, any: match || quiz };
+  } catch {
+    return { match: false, quiz: false, any: false };
+  }
+}
+
 export async function loadProgress(user) {
   const lsKey = `${LS_PROGRESS_PREFIX}${user.key}`;
   let local = [];
@@ -257,6 +272,7 @@ export function createEmptyStats() {
     quizPerfects: 0,
     quizBestScore: null,
     quizBestTimeMs: null,
+    unlockedEggs: [],
     updatedAt: 0,
   };
 }
@@ -265,7 +281,11 @@ function normalizeStats(raw) {
   const base = createEmptyStats();
   if (!raw || typeof raw !== 'object') return base;
   for (const k of Object.keys(base)) {
-    if (k === 'matchBestMs' || k === 'quizBestScore' || k === 'quizBestTimeMs') {
+    if (k === 'unlockedEggs') {
+      base.unlockedEggs = Array.isArray(raw.unlockedEggs)
+        ? Array.from(new Set(raw.unlockedEggs.filter((x) => typeof x === 'string' && x)))
+        : [];
+    } else if (k === 'matchBestMs' || k === 'quizBestScore' || k === 'quizBestTimeMs') {
       base[k] = typeof raw[k] === 'number' && Number.isFinite(raw[k]) ? raw[k] : null;
     } else if (typeof raw[k] === 'number' && Number.isFinite(raw[k]) && raw[k] >= 0) {
       base[k] = raw[k];
@@ -298,6 +318,7 @@ function mergeStats(aRaw, bRaw) {
     out[f] = Math.max(a[f], b[f]);
   }
   out.currentCardStreak = b.updatedAt >= a.updatedAt ? b.currentCardStreak : a.currentCardStreak;
+  out.unlockedEggs = Array.from(new Set([...a.unlockedEggs, ...b.unlockedEggs]));
 
   if (a.matchBestMs !== null && b.matchBestMs !== null) {
     out.matchBestMs = Math.min(a.matchBestMs, b.matchBestMs);

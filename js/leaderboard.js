@@ -58,7 +58,7 @@ export function createLeaderboardView(container, { getUser }) {
               return `
                 <tr class="${isMe ? 'is-me' : ''}">
                   <td class="${rankClass}">${i + 1}</td>
-                  <td>${escapeHtml(r.buque)}</td>
+                  <td>${i === 0 ? '👑 ' : ''}${escapeHtml(r.buque)}</td>
                   <td>${escapeHtml(r.famss)}</td>
                   <td class="lb-score-cell">${val}</td>
                 </tr>
@@ -109,7 +109,7 @@ export function renderMiniLeaderboard(standing, mode) {
               return `
                 <tr class="${r.isMe ? 'is-me' : ''}">
                   <td class="${rankClass}">${r.rank}</td>
-                  <td>${escapeHtml(r.buque)}</td>
+                  <td>${r.rank === 1 ? '👑 ' : ''}${escapeHtml(r.buque)}</td>
                   <td>${escapeHtml(r.famss)}</td>
                   <td class="lb-score-cell">${val}</td>
                 </tr>
