@@ -36,6 +36,7 @@ const ACHIEVEMENTS = [
     title: 'Gadzart de rang 3',
     desc: 'Connaître 50% des cartes',
     rarity: 'common',
+    progress: (ctx) => Math.min(100, Math.round((ctx.completionPct / 50) * 100)),
     check: (ctx) => ctx.completionPct >= 50,
   },
   {
@@ -43,6 +44,7 @@ const ACHIEVEMENTS = [
     title: 'Gadzart de rang 2',
     desc: 'Connaître 75% des cartes',
     rarity: 'rare',
+    progress: (ctx) => Math.min(100, Math.round((ctx.completionPct / 75) * 100)),
     check: (ctx) => ctx.completionPct >= 75,
   },
   {
@@ -50,6 +52,7 @@ const ACHIEVEMENTS = [
     title: 'Gadzart de rang 1',
     desc: 'Connaître 100% des cartes',
     rarity: 'legendary',
+    progress: (ctx) => Math.min(100, ctx.completionPct),
     check: (ctx) => ctx.completionPct >= 100 && ctx.totalCards > 0,
   },
   {
@@ -57,6 +60,12 @@ const ACHIEVEMENTS = [
     title: 'Rapide comme Razmo 60',
     desc: 'Sub 10s au Match',
     rarity: 'rare',
+    progress: (ctx) =>
+      ctx.stats.matchBestMs === null
+        ? 0
+        : ctx.stats.matchBestMs < 10000
+          ? 100
+          : Math.min(99, Math.round((10000 / ctx.stats.matchBestMs) * 100)),
     check: (ctx) => ctx.stats.matchBestMs !== null && ctx.stats.matchBestMs < 10000,
   },
   {
@@ -64,6 +73,12 @@ const ACHIEVEMENTS = [
     title: 'Rapide comme Rapido 60',
     desc: 'Sub 5s au Match',
     rarity: 'legendary',
+    progress: (ctx) =>
+      ctx.stats.matchBestMs === null
+        ? 0
+        : ctx.stats.matchBestMs < 5000
+          ? 100
+          : Math.min(99, Math.round((5000 / ctx.stats.matchBestMs) * 100)),
     check: (ctx) => ctx.stats.matchBestMs !== null && ctx.stats.matchBestMs < 5000,
   },
   {
@@ -71,6 +86,7 @@ const ACHIEVEMENTS = [
     title: 'HM Quizlet',
     desc: '100 parties jouées',
     rarity: 'rare',
+    progress: (ctx) => Math.min(100, Math.round((ctx.totalGames / 100) * 100)),
     check: (ctx) => ctx.totalGames >= 100,
   },
   {
@@ -78,6 +94,7 @@ const ACHIEVEMENTS = [
     title: "Va t'usiner la zapointe",
     desc: '500 parties jouées',
     rarity: 'epic',
+    progress: (ctx) => Math.min(100, Math.round((ctx.totalGames / 500) * 100)),
     check: (ctx) => ctx.totalGames >= 500,
   },
   {
@@ -85,6 +102,7 @@ const ACHIEVEMENTS = [
     title: "Autiste de Prom'ss",
     desc: '1000 parties jouées',
     rarity: 'legendary',
+    progress: (ctx) => Math.min(100, Math.round((ctx.totalGames / 1000) * 100)),
     check: (ctx) => ctx.totalGames >= 1000,
   },
   {
@@ -295,8 +313,10 @@ function noteUserActivity() {
 }
 
 function renderProfilePanel() {
-  const { totalCards, masteredCount, completionPct, totalGames } = getAchievementContext();
+  const ctx = getAchievementContext();
+  const { totalCards, masteredCount, completionPct, totalGames } = ctx;
   const unlockedIds = computeUnlockedAchievements();
+  const achPct = Math.round((unlockedIds.size / ACHIEVEMENTS.length) * 100);
   const cardRate = stats.cardsSwiped ? `${Math.round((stats.cardsMasteredActions / stats.cardsSwiped) * 100)}%` : '—';
   const matchRate = stats.matchAttempts ? `${Math.round((stats.matchCorrect / stats.matchAttempts) * 100)}%` : '—';
   const quizRate = stats.quizQuestions ? `${Math.round((stats.quizCorrect / stats.quizQuestions) * 100)}%` : '—';
@@ -310,8 +330,13 @@ function renderProfilePanel() {
 
   const achHtml = ACHIEVEMENTS.map((a) => {
     const unlocked = unlockedIds.has(a.id);
-    const title = unlocked || !a.hidden ? a.title : '???';
+    const title = unlocked ? a.title : '???';
     const desc = unlocked || !a.hidden ? a.desc : 'Succès caché';
+    const pct = unlocked ? 100 : a.progress ? a.progress(ctx) : null;
+    const barHtml =
+      pct !== null
+        ? `<div class="ach-bar"><div class="ach-bar-fill" style="width: ${pct}%"></div></div>`
+        : '';
     return `
       <div class="ach-card is-${a.rarity}${unlocked ? '' : ' is-locked'}">
         <div class="ach-top">
@@ -319,6 +344,7 @@ function renderProfilePanel() {
           <span class="ach-rarity">${RARITY_LABELS[a.rarity]}</span>
         </div>
         <div class="ach-desc">${escapeHtml(desc)}</div>
+        ${barHtml}
       </div>
     `;
   }).join('');
@@ -373,7 +399,10 @@ function renderProfilePanel() {
     <div class="ach-section">
       <div class="ach-head">
         <span>Succès</span>
-        <span>${unlockedIds.size}/${ACHIEVEMENTS.length}</span>
+        <span>${unlockedIds.size}/${ACHIEVEMENTS.length} (${achPct}%)</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill${achPct === 100 ? ' is-complete' : ''}" style="width: ${achPct}%"></div>
       </div>
       <div class="ach-grid">${achHtml}</div>
     </div>
